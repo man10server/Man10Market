@@ -4,6 +4,7 @@ import org.bukkit.Bukkit
 import org.bukkit.Material
 import org.bukkit.entity.Player
 import org.bukkit.inventory.Inventory
+import org.bukkit.inventory.ItemStack
 import red.man10.man10itembank.ItemBankAPI
 import red.man10.man10itembank.ItemData
 import red.man10.man10itembank.menu.MenuFramework
@@ -32,14 +33,35 @@ class SellMenu(p: Player) : MenuFramework(p, 54, "§c§lアイテムを売る") 
     private fun sellItems(p: Player, menu: Inventory) {
 
         val sellData = HashMap<String, Int>()
+        val untradable = mutableListOf<ItemStack>()
 
         for (i in 0 until 45) {
 
             val item = menu.getItem(i) ?: continue
-            val data = ItemData.getItemData(item) ?: continue
+
+            //ボタンが紛れ込んだ場合。プレイヤーに渡すとメニューの外でボタンが増える
+            if (Button.isButton(item)) {
+                menu.setItem(i, null)
+                continue
+            }
+
+            val data = ItemData.getItemData(item)
+
+            //取扱いのないアイテムはメニューを閉じると消えるため、現物のまま返す
+            if (data == null) {
+                untradable.add(item.clone())
+                menu.setItem(i, null)
+                continue
+            }
+
             val amount = sellData[data.itemKey] ?: 0
             sellData[data.itemKey] = amount + item.amount
             item.amount = 0
+        }
+
+        if (untradable.isNotEmpty()) {
+            msg(p, "§c§l取扱いのないアイテムは売却できないため返却しました")
+            giveBack(untradable, "取扱い外")
         }
 
         sellData.forEach { (key, amount) ->
@@ -77,29 +99,39 @@ class SellMenu(p: Player) : MenuFramework(p, 54, "§c§lアイテムを売る") 
             return
         }
 
+        val stacks = mutableListOf<ItemStack>()
+        var rest = amount
+        val max = template.maxStackSize.coerceAtLeast(1)
+
+        while (rest > 0) {
+            val stack = template.clone()
+            stack.amount = minOf(rest, max)
+            rest -= stack.amount
+            stacks.add(stack)
+        }
+
+        giveBack(stacks, "item_key=$key")
+    }
+
+    /** 現物をプレイヤーへ返す。メインスレッドで実行する */
+    private fun giveBack(stacks: List<ItemStack>, context: String) {
+
         Bukkit.getScheduler().runTask(instance, Runnable {
 
             if (!p.isOnline) {
                 //返却先が居ないので、手動で復旧できるようログに残す
-                instance.logger.severe(
-                    "返却できませんでした player=${p.name} uuid=${p.uniqueId} item_key=$key amount=$amount"
-                )
+                stacks.forEach {
+                    instance.logger.severe(
+                        "返却できませんでした player=${p.name} uuid=${p.uniqueId} " +
+                                "$context item=${it.type} amount=${it.amount}"
+                    )
+                }
                 return@Runnable
             }
 
-            var rest = amount
-            val max = template.maxStackSize.coerceAtLeast(1)
-
-            while (rest > 0) {
-
-                val stack = template.clone()
-                stack.amount = minOf(rest, max)
-                rest -= stack.amount
-
-                //入り切らない分は足元に落とす
-                p.inventory.addItem(stack).values.forEach { leftover ->
-                    p.world.dropItem(p.location, leftover)
-                }
+            //入り切らない分は足元に落とす
+            p.inventory.addItem(*stacks.toTypedArray()).values.forEach { leftover ->
+                p.world.dropItem(p.location, leftover)
             }
         })
     }
