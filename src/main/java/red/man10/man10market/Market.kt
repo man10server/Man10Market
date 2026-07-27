@@ -1,16 +1,24 @@
 package red.man10.man10market
 
 import org.bukkit.Bukkit
-import red.man10.man10bank.Man10Bank
 import red.man10.man10itembank.ItemBankAPI
-import red.man10.man10itembank.util.MySQLManager
 import red.man10.man10market.Man10Market.Companion.bankAPI
+import red.man10.man10market.Man10Market.Companion.db
 import red.man10.man10market.Man10Market.Companion.instance
 import red.man10.man10market.Util.format
 import red.man10.man10market.Util.msg
+import red.man10.man10market.util.Database
+import red.man10.man10market.util.DbResult
+import red.man10.man10market.util.executeQuery
+import red.man10.man10market.util.executeUpdate
+import red.man10.man10market.util.mapRows
+import red.man10.man10market.util.valueOrNull
+import java.sql.ResultSet
 import java.util.*
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
+import java.util.logging.Level
 import kotlin.math.floor
 
 
@@ -19,15 +27,24 @@ import kotlin.math.floor
  */
 object Market {
 
-    private val transactionQueue = LinkedBlockingQueue<(mysql: MySQLManager) -> Unit>()
-    private var transactionThread = Thread { transaction() }
+    //停止時にキューを捌き切るまで待つ上限
+    private const val SHUTDOWN_TIMEOUT_MS = 10_000L
+
+    //停止要求に気づくまでの間隔
+    private const val POLL_INTERVAL_MS = 200L
+
+    private val transactionQueue = LinkedBlockingQueue<(db: Database) -> Unit>()
+    private var transactionThread = Thread { }
+
+    @Volatile
+    private var running = false
+
     private val priceCache = ConcurrentHashMap<String, PriceData>()
-    private val mysql = MySQLManager(instance, "Man10MarketQueue")
 
     init {
         runTransactionQueue()
-        //キャッシュ読み込み
-        getItemIndex().forEach { syncLogTick(it, 0) }
+        //キャッシュ読み込み。DBアクセスを含むのでキューに載せる
+        addJob { getItemIndex().forEach { syncLogTick(it, 0) } }
     }
 
 
@@ -86,9 +103,9 @@ object Market {
         priceCache[item] = PriceData(item, ask, bid)
         ItemBankAPI.setItemPrice(item, bid, ask)
 
-        mysql.execute(
-            "INSERT INTO tick_table (item_id, date, bid, ask, volume) " +
-                    "VALUES ('${item}', DEFAULT, ${bid}, ${ask}, $volume)"
+        db.update(
+            "INSERT INTO tick_table (item_id, date, bid, ask, volume) VALUES (?, DEFAULT, ?, ?, ?)",
+            item, bid, ask, volume
         )
 
         //Tickイベント
@@ -99,43 +116,35 @@ object Market {
     private fun syncRecordLog(uuid: UUID, item: String, amount: Int, price: Double, type: String) {
 
         val p = Bukkit.getOfflinePlayer(uuid)
-        mysql.execute(
+
+        db.update(
             "INSERT INTO execution_log (player, uuid, item_id, amount, price, exe_type, datetime) " +
-                    "VALUES ('${p.name}', '${uuid}', '$item', $amount, ${amount * price}, '${type}', DEFAULT)"
+                    "VALUES (?, ?, ?, ?, ?, ?, DEFAULT)",
+            p.name, uuid, item, amount, amount * price, type
         )
     }
 
-    //指値注文を取得する
+    private fun readOrder(rs: ResultSet): OrderData = OrderData(
+        UUID.fromString(rs.getString("uuid")),
+        rs.getInt("id"),
+        rs.getString("item_id"),
+        rs.getDouble("price"),
+        rs.getInt("lot"),
+        rs.getInt("buy") == 1,
+        rs.getInt("sell") == 1,
+        rs.getDate("entry_date")
+    )
+
+    //指値注文を取得する(nullは未登録アイテムかDB障害)
     @Synchronized
     private fun syncGetOrderList(item: String): List<OrderData>? {
 
         if (!isMarketItem(item))
             return null
 
-        val rs = mysql.query("select * from order_table where item_id='${item}';") ?: return null
-
-        val list = mutableListOf<OrderData>()
-
-        while (rs.next()) {
-
-            val data = OrderData(
-                UUID.fromString(rs.getString("uuid")),
-                rs.getInt("id"),
-                item,
-                rs.getDouble("price"),
-                rs.getInt("lot"),
-                rs.getInt("buy") == 1,
-                rs.getInt("sell") == 1,
-                rs.getDate("entry_date")
-            )
-
-            list.add(data)
-        }
-
-        rs.close()
-        mysql.close()
-
-        return list
+        return db.query("select * from order_table where item_id = ?", item) { rs ->
+            rs.mapRows { readOrder(it) }
+        }.valueOrNull()
     }
 
     fun getOrderList(item: String, callback: (List<OrderData>?) -> Unit) {
@@ -146,33 +155,9 @@ object Market {
 
         transactionQueue.add {
 
-            val rs = mysql.query("select * from order_table where uuid='${uuid}';")
-
-            val list = mutableListOf<OrderData>()
-
-            if (rs == null) {
-                callback.invoke(list)
-                return@add
-            }
-
-            while (rs.next()) {
-
-                val data = OrderData(
-                    uuid,
-                    rs.getInt("id"),
-                    rs.getString("item_id"),
-                    rs.getDouble("price"),
-                    rs.getInt("lot"),
-                    rs.getInt("buy") == 1,
-                    rs.getInt("sell") == 1,
-                    rs.getDate("entry_date")
-                )
-
-                list.add(data)
-            }
-
-            rs.close()
-            mysql.close()
+            val list = db.query("select * from order_table where uuid = ?", uuid) { rs ->
+                rs.mapRows { readOrder(it) }
+            }.valueOrNull() ?: emptyList()
 
             callback.invoke(list)
         }
@@ -215,16 +200,31 @@ object Market {
                 //このループで取引する数量
                 val tradeAmount = if (firstOrder.lot > remainAmount) remainAmount else firstOrder.lot
 
-                if (!Man10Market.vault.withdraw(p,tradeAmount * firstOrder.price)){
+                val payment = tradeAmount * firstOrder.price
+
+                if (!Man10Market.vault.withdraw(p, payment)){
                     msg(p, "§c§l§n電子マネー§c§lの残高が足りません！")
                     return@add
                 }
 
-                msg(p, "§e電子マネーから${format(tradeAmount*firstOrder.price)}円支払いました")
+                msg(p, "§e電子マネーから${format(payment)}円支払いました")
 
-                if (syncTradeOrder(firstOrder.orderID, tradeAmount) == null) {
-                    Bukkit.getLogger().info("ErrorModifyOrder")
-                    continue
+                //約定できなかった分は必ず払い戻す(旧実装は支払ったまま同じ注文を引き直していた)
+                when (syncTradeOrder(firstOrder.orderID, tradeAmount)) {
+
+                    is TradeResult.Traded -> Unit
+
+                    TradeResult.Unavailable -> {
+                        Man10Market.vault.deposit(p, payment)
+                        msg(p, "§e注文が入れ違いになったため、${format(payment)}円を返金してやり直します")
+                        continue
+                    }
+
+                    TradeResult.Error -> {
+                        Man10Market.vault.deposit(p, payment)
+                        msg(p, "§c§l取引に失敗したため${format(payment)}円を返金しました。しばらくしてからやり直してください")
+                        return@add
+                    }
                 }
 
                 if (sendInventory) {
@@ -232,18 +232,18 @@ object Market {
                     val itemStack = itemData.item!!.clone()
                     itemStack.amount = tradeAmount
 
-                    if (p?.inventory?.firstEmpty() == -1) {
+                    if (p.inventory.firstEmpty() == -1) {
                         msg(p, "§cインベントリに空きがないため、アイテムバンク(/mib)に収納しました")
-                        ItemBankAPI.addItemAmount(uuid, uuid, item, tradeAmount)
+                        depositItem(uuid, item, tradeAmount, "成行買いの受け取り")
                     } else {
                         Bukkit.getScheduler().runTask(instance, Runnable {
-                            p?.inventory?.addItem(itemStack)
+                            p.inventory.addItem(itemStack)
                             Bukkit.getLogger().info("item:$itemStack hash:${itemStack.hashCode()}")
                         })
                     }
 
                 } else {
-                    ItemBankAPI.addItemAmount(uuid, uuid, item, tradeAmount)
+                    depositItem(uuid, item, tradeAmount, "成行買いの受け取り")
                 }
 
                 remainAmount -= tradeAmount
@@ -307,9 +307,22 @@ object Market {
                     return@add
                 }
 
-                if (syncTradeOrder(firstOrder.orderID, tradeAmount) == null) {
-                    Bukkit.getLogger().info("ErrorModifyOrder")
-                    return@add
+                //取り出したあとに約定できなかった場合は必ず戻す(旧実装は取り出したまま中断していた)
+                when (syncTradeOrder(firstOrder.orderID, tradeAmount)) {
+
+                    is TradeResult.Traded -> Unit
+
+                    TradeResult.Unavailable -> {
+                        depositItem(uuid, item, tradeAmount, "成行売りの入れ違いによる返却")
+                        msg(p, "§e注文が入れ違いになったためやり直します")
+                        continue
+                    }
+
+                    TradeResult.Error -> {
+                        depositItem(uuid, item, tradeAmount, "成行売りの失敗による返却")
+                        msg(p, "§c§l取引に失敗したためアイテムを返却しました。しばらくしてからやり直してください")
+                        return@add
+                    }
                 }
 
                 Man10Market.vault.deposit(p,tradeAmount * firstOrder.price)
@@ -367,10 +380,18 @@ object Market {
                 return@add
             }
 
-            mysql.execute(
+            val inserted = db.update(
                 "INSERT INTO order_table (player, uuid, item_id, price, buy, sell, lot, entry_date) " +
-                        "VALUES ('${p.name}', '${uuid}', '${item}', ${fixedPrice}, 1, 0, ${lot}, DEFAULT)"
-            )
+                        "VALUES (?, ?, ?, ?, 1, 0, ?, DEFAULT)",
+                p.name, uuid, item, fixedPrice, lot
+            ).valueOrNull()
+
+            //注文が入らなかったのに引き落としたままにしない
+            if (inserted == null || inserted == 0) {
+                bankAPI.deposit(uuid, requireMoney, "Man10MarketOrderBuy", "マーケット指値買いの発注失敗による返金")
+                msg(p.player, "§c§l発注に失敗したため${format(requireMoney)}円を返金しました")
+                return@add
+            }
 
             if (fixedPrice > nowPrice.bid) {
                 syncLogTick(item, 0)
@@ -431,10 +452,19 @@ object Market {
                     msg(p.player, "§c§lアイテム取り出し失敗！")
                     return@takeItemAmount
                 }
-                mysql.execute(
+
+                val inserted = db.update(
                     "INSERT INTO order_table (player, uuid, item_id, price, buy, sell, lot, entry_date) " +
-                            "VALUES ('${p.name}', '${uuid}', '${item}', ${fixedPrice}, 0, 1, ${lot}, DEFAULT)"
-                )
+                            "VALUES (?, ?, ?, ?, 0, 1, ?, DEFAULT)",
+                    p.name, uuid, item, fixedPrice, lot
+                ).valueOrNull()
+
+                //注文が入らなかったのにアイテムを取り上げたままにしない
+                if (inserted == null || inserted == 0) {
+                    depositItem(uuid, item, lot, "指値売りの発注失敗による返却")
+                    msg(p.player, "§c§l発注に失敗したためアイテムを返却しました")
+                    return@takeItemAmount
+                }
 
                 if (fixedPrice < nowPrice.ask) {
                     syncLogTick(item, 0)
@@ -455,28 +485,24 @@ object Market {
 
         transactionQueue.add {
 
-            val rs = mysql.query("select * from order_table where id = $id;")
-
-            if (rs == null || !rs.next()) {
-                return@add
-            }
-
-            val data = OrderData(
-                UUID.fromString(rs.getString("uuid")),
-                rs.getInt("id"),
-                rs.getString("item_id"),
-                rs.getDouble("price"),
-                rs.getInt("lot"),
-                rs.getInt("buy") == 1,
-                rs.getInt("sell") == 1,
-                rs.getDate("entry_date")
-            )
-
-            rs.close()
-            mysql.close()
+            val data = db.query("select * from order_table where id = ?", id) { rs ->
+                if (rs.next()) readOrder(rs) else null
+            }.valueOrNull() ?: return@add
 
             if (uuid != null && uuid != data.uuid)
                 return@add
+
+            //先に注文を消し、実際に消せた場合だけ返金・返却する。
+            //返してから消すと、DELETEに失敗した時に注文を残したまま二重に返してしまう
+            val deleted = db.update("DELETE from order_table where id = ?", id).valueOrNull()
+
+            if (deleted == null) {
+                msg(Bukkit.getPlayer(uuid ?: data.uuid), "§c§l注文のキャンセルに失敗しました。しばらくしてからやり直してください")
+                return@add
+            }
+
+            //別経路で既に消えている(約定済みなど)
+            if (deleted == 0) return@add
 
             //買い注文のキャンセル
             if (data.buy) {
@@ -484,10 +510,8 @@ object Market {
             }
 
             if (data.sell) {
-                ItemBankAPI.addItemAmount(data.uuid, data.uuid, data.item, data.lot)
+                depositItem(data.uuid, data.item, data.lot, "指値売りのキャンセル")
             }
-
-            mysql.execute("DELETE from order_table where id = ${id};")
 
             //値段の変更があるかもしれないので呼ぶ
             syncLogTick(data.item, 0)
@@ -498,47 +522,47 @@ object Market {
 
     }
 
-    //成りが入った時に指定個数指値を減らす(null失敗、-1個数問題)
-    private fun syncTradeOrder(id: Int, amount: Int): Int? {
+    /**
+     * 成りが入った時に指定個数指値を減らす。
+     *
+     * 読み込みと減算を同一トランザクションで行い、行ロックを取ってから更新する。
+     * 旧実装はSELECT後にUPDATEを投げるだけで、書き込み失敗も戻り値に出ていなかった。
+     */
+    private fun syncTradeOrder(id: Int, amount: Int): TradeResult {
 
-        val rs = mysql.query("select * from order_table where id = $id;")
+        val result = db.transaction("約定処理 orderID=$id") { con ->
 
-        if (rs == null || !rs.next()) {
-            return null
+            val data = con.executeQuery("select * from order_table where id = ? for update", id) { rs ->
+                if (rs.next()) readOrder(rs) else null
+            } ?: return@transaction null
+
+            //他の約定と競合して数量が足りなくなった
+            if (data.lot < amount) return@transaction null
+
+            val newLot = data.lot - amount
+
+            if (newLot == 0) {
+                con.executeUpdate("DELETE from order_table where id = ?", id)
+            } else {
+                con.executeUpdate("UPDATE order_table SET lot = ? WHERE id = ?", newLot, id)
+            }
+
+            Pair(data, newLot)
         }
 
-        val data = OrderData(
-            UUID.fromString(rs.getString("uuid")),
-            rs.getInt("id"),
-            rs.getString("item_id"),
-            rs.getDouble("price"),
-            rs.getInt("lot"),
-            rs.getInt("buy") == 1,
-            rs.getInt("sell") == 1,
-            rs.getDate("entry_date")
-        )
+        //「DB障害」と「注文が無い」はどちらもnullになるので、結果の型で分ける
+        val traded = when (result) {
+            is DbResult.Failure -> return TradeResult.Error
+            is DbResult.Success -> result.value
+        } ?: return TradeResult.Unavailable
 
-        rs.close()
-        mysql.close()
-
-        val newAmount = data.lot - amount
-
-        if (newAmount < 0) {
-            return -1
-        }
-
-        if (newAmount == 0) {
-            mysql.execute("DELETE from order_table where id = ${id};")
-        } else {
-            mysql.execute("UPDATE order_table SET lot = $newAmount WHERE id = ${id};")
-
-        }
+        val (data, newLot) = traded
 
         syncLogTick(data.item, amount)
 
         //指値買い
         if (data.buy) {
-            ItemBankAPI.addItemAmount(data.uuid, data.uuid, data.item, amount)
+            depositItem(data.uuid, data.item, amount, "指値買いの約定")
         }
 
         //指値売り
@@ -548,7 +572,33 @@ object Market {
 
         syncRecordLog(data.uuid, data.item, amount, data.price, "指値調整")
 
-        return newAmount
+        return TradeResult.Traded(newLot)
+    }
+
+    /**
+     * アイテムバンクへ入れる。入らなかった場合は復元できるよう情報を全て残す。
+     */
+    private fun depositItem(uuid: UUID, item: String, amount: Int, reason: String) {
+
+        ItemBankAPI.addItemAmount(uuid, uuid, item, amount) {
+            if (it == null) {
+                instance.logger.severe(
+                    "アイテムバンクへの追加に失敗しました($reason) uuid=$uuid item=$item amount=$amount"
+                )
+            }
+        }
+    }
+
+    private sealed interface TradeResult {
+
+        /** 約定した。残りの指値数量を持つ */
+        data class Traded(val remainLot: Int) : TradeResult
+
+        /** 注文が消えた・数量が足りない。やり直せる */
+        data object Unavailable : TradeResult
+
+        /** DB障害。やり直しても同じなので中断する */
+        data object Error : TradeResult
     }
 
     /////////////////////////////////
@@ -556,21 +606,37 @@ object Market {
     //////////////////////////////////
 
     //      外部クラスからジョブを追加
-    fun addJob(job:(mysql:MySQLManager)->Unit){
+    fun addJob(job:(db:Database)->Unit){
         transactionQueue.add(job)
     }
+
     fun runTransactionQueue() {
 
         //すでに起動していたら止める
-        interruptTransactionQueue()
+        stopTransactionQueue()
 
-        transactionThread = Thread { transaction() }
+        running = true
+        transactionThread = Thread({ transaction() }, "Man10Market-Transaction")
         transactionThread.start()
     }
 
-    fun interruptTransactionQueue() {
-        if (transactionThread.isAlive)
+    /**
+     * キューに残っているジョブを捌き切ってから停止する。
+     * 途中で止めると、代金だけ引かれてアイテムが渡らないといった中途半端な状態が残る。
+     */
+    fun stopTransactionQueue() {
+
+        if (!transactionThread.isAlive) return
+
+        running = false
+        transactionThread.join(SHUTDOWN_TIMEOUT_MS)
+
+        if (transactionThread.isAlive) {
+            instance.logger.warning(
+                "取引スレッドが${SHUTDOWN_TIMEOUT_MS}ms以内に停止しなかったため中断します(未処理${transactionQueue.size}件)"
+            )
             transactionThread.interrupt()
+        }
     }
 
     private fun transaction() {
@@ -578,15 +644,21 @@ object Market {
         while (true) {
             try {
 
-                val action = transactionQueue.take()
-                action.invoke(mysql)
+                val action = transactionQueue.poll(POLL_INTERVAL_MS, TimeUnit.MILLISECONDS)
+
+                if (action == null) {
+                    //残りが無くなってから止める
+                    if (!running) break
+                    continue
+                }
+
+                action.invoke(db)
 
             } catch (e: InterruptedException) {
                 Bukkit.getLogger().info("取引スレッドを停止しました")
                 break
-            } catch (e: Exception) {
-                Bukkit.getLogger().info(e.message)
-                e.stackTrace.forEach { Bukkit.getLogger().info("${it.className};${it.methodName};${it.lineNumber}") }
+            } catch (e: Throwable) {
+                instance.logger.log(Level.SEVERE, "取引処理でエラーが発生しました", e)
             }
         }
     }

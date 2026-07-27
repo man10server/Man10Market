@@ -3,10 +3,12 @@ package red.man10.man10market
 import net.kyori.adventure.text.Component
 import org.bukkit.Bukkit
 import red.man10.man10itembank.ItemData
-import red.man10.man10itembank.util.MySQLManager
+import red.man10.man10market.Man10Market.Companion.db
 import red.man10.man10market.Man10Market.Companion.instance
 import red.man10.man10market.Util.format
 import red.man10.man10market.Util.prefix
+import red.man10.man10market.util.mapRows
+import red.man10.man10market.util.valueOrNull
 import java.io.File
 import java.util.*
 import java.util.concurrent.ConcurrentHashMap
@@ -33,25 +35,21 @@ object MarketData {
 
     private fun loadHighLowPrice() {
 
-        val mysql = MySQLManager(instance, "Man10Market")
-        val rs = mysql.query("select item_id,bid from tick_table  where volume>0;") ?: return
+        db.query("select item_id,bid from tick_table where volume>0") { rs ->
 
-        while (rs.next()) {
-            val item = rs.getString("item_id")
-            val price = rs.getDouble("bid")
-            val cache = highLowPriceCache[item] ?: HighLow(0.0, 0.0)//高値、安値の順番
+            while (rs.next()) {
+                val item = rs.getString("item_id")
+                val price = rs.getDouble("bid")
+                val cache = highLowPriceCache[item] ?: HighLow(0.0, 0.0)//高値、安値の順番
 
-            if (cache.high < price) {
-                highLowPriceCache[item] = HighLow(price, cache.low)
-            }
-            if (cache.low > price) {
-                highLowPriceCache[item] = HighLow(cache.high, price)
+                if (cache.high < price) {
+                    highLowPriceCache[item] = HighLow(price, cache.low)
+                }
+                if (cache.low > price) {
+                    highLowPriceCache[item] = HighLow(cache.high, price)
+                }
             }
         }
-
-        rs.close()
-        mysql.close()
-
     }
 
     fun tickEvent(item: String,last:Market.PriceData,volume: Int) {
@@ -101,28 +99,24 @@ object MarketData {
     //ユーザーのアイテム資産の総額を見る
     fun getItemEstate(uuid: UUID): Double {
 
-        val mysql = MySQLManager(instance, "Man10MarketData")
-
-        val rs = mysql.query("select item_id,amount from item_storage where uuid='${uuid}';") ?: return 0.0
-
         val map = HashMap<Int, Int>()
 
-        while (rs.next()) {
-            map[rs.getInt("item_id")] = rs.getInt("amount")
+        //倉庫内の在庫
+        val storage = db.query("select item_id,amount from item_storage where uuid = ?", uuid) { rs ->
+            rs.mapRows { Pair(it.getInt("item_id"), it.getInt("amount")) }
+        }.valueOrNull() ?: return 0.0
+
+        storage.forEach { map[it.first] = it.second }
+
+        //売り指値に出している分
+        val orders = db.query("select item_id,lot from order_table where uuid = ? and sell=1", uuid) { rs ->
+            rs.mapRows { Pair(it.getString("item_id"), it.getInt("lot")) }
+        }.valueOrNull() ?: return 0.0
+
+        orders.forEach {
+            val id = ItemData.getID(it.first)
+            map[id] = (map[id] ?: 0) + it.second
         }
-
-        rs.close()
-        mysql.close()
-
-        val rs2 = mysql.query("select item_id,lot from order_table where uuid='${uuid}' and sell=1;") ?: return 0.0
-
-        while (rs2.next()) {
-            val id = ItemData.getID(rs2.getString("item_id"))
-            map[id] = (map[id] ?: 0) + rs2.getInt("lot")
-        }
-
-        rs2.close()
-        mysql.close()
 
         val dataMap = ItemData.getItemIndexMap()
 

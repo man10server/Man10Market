@@ -1,8 +1,10 @@
 package red.man10.man10market.assistant
 
 import org.bukkit.entity.Player
-import red.man10.man10itembank.util.MySQLManager
 import red.man10.man10market.Man10Market
+import red.man10.man10market.util.Database
+import red.man10.man10market.util.mapRows
+import red.man10.man10market.util.valueOrNull
 import java.util.*
 import java.util.concurrent.ConcurrentHashMap
 // OpenAIライブラリの参照を削除
@@ -13,7 +15,7 @@ import java.util.concurrent.ConcurrentHashMap
 class ConversationManager private constructor() {
     private val conversationCache = ConcurrentHashMap<UUID, MutableList<Conversation>>()
     private lateinit var plugin: Man10Market
-    private lateinit var mysql: MySQLManager
+    private lateinit var db: Database
 
     companion object {
         private var instance: ConversationManager? = null
@@ -36,7 +38,7 @@ class ConversationManager private constructor() {
      */
     fun initialize(plugin: Man10Market) {
         this.plugin = plugin
-        this.mysql = MySQLManager(plugin, "AssistantConversation")
+        this.db = Man10Market.db
     }
 
     /**
@@ -58,20 +60,18 @@ class ConversationManager private constructor() {
      */
     private fun loadConversationHistory(player: Player) {
         val uuid = player.uniqueId
-        val history = mutableListOf<Conversation>()
-        
-        val query = "SELECT message, response, created_at FROM assistant_conversation WHERE uuid = '${uuid}' ORDER BY created_at DESC LIMIT $MAX_CONVERSATION_HISTORY"
-        mysql.query(query)?.use { rs ->
-            while (rs.next()) {
-                val message = rs.getString("message")
-                val response = rs.getString("response")
-                val createdAt = rs.getTimestamp("created_at")
-                
-                history.add(Conversation(message, response, createdAt))
+
+        val history = db.query(
+            "SELECT message, response, created_at FROM assistant_conversation " +
+                    "WHERE uuid = ? ORDER BY created_at DESC LIMIT ?",
+            uuid, MAX_CONVERSATION_HISTORY
+        ) { rs ->
+            rs.mapRows {
+                Conversation(it.getString("message"), it.getString("response"), it.getTimestamp("created_at"))
             }
-        }
-        
-        conversationCache[uuid] = history
+        }.valueOrNull() ?: return
+
+        conversationCache[uuid] = history.toMutableList()
     }
 
     /**
@@ -82,9 +82,11 @@ class ConversationManager private constructor() {
         val playerName = player.name
         
         // DBに保存
-        val query = "INSERT INTO assistant_conversation (uuid, player, message, response) VALUES ('${uuid}', '${playerName}', '${message.replace("'", "''")}', '${response.replace("'", "''")}')" 
-        mysql.execute(query)
-        
+        db.update(
+            "INSERT INTO assistant_conversation (uuid, player, message, response) VALUES (?, ?, ?, ?)",
+            uuid, playerName, message, response
+        )
+
         // キャッシュを更新
         val history = conversationCache.getOrPut(uuid) { mutableListOf() }
         history.add(0, Conversation(message, response, Date()))
@@ -102,8 +104,9 @@ class ConversationManager private constructor() {
         val uuid = player.uniqueId
         
         // DBから削除
-        mysql.execute("DELETE FROM assistant_conversation WHERE uuid = '${uuid}'")
-        
+        db.update("DELETE FROM assistant_conversation WHERE uuid = ?", uuid)
+
+
         // キャッシュから削除
         conversationCache.remove(uuid)
     }
