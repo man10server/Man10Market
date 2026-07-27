@@ -10,13 +10,15 @@ import org.bukkit.command.CommandSender
 import org.bukkit.entity.Player
 import org.bukkit.inventory.ItemStack
 import red.man10.man10itembank.ItemBankAPI
-import red.man10.man10itembank.util.MySQLManager
 import red.man10.man10market.Command.OP
 import red.man10.man10market.Command.USER
 import red.man10.man10market.Man10Market.Companion.bankAPI
+import red.man10.man10market.Man10Market.Companion.db
 import red.man10.man10market.Man10Market.Companion.instance
 import red.man10.man10market.Util.format
 import red.man10.man10market.Util.msg
+import red.man10.man10market.util.mapRows
+import red.man10.man10market.util.valueOrNull
 import java.util.*
 import java.util.concurrent.Executors
 
@@ -29,24 +31,24 @@ object Stock : CommandExecutor{
         //登録済み株式の読み込み
 
         thread.execute {
-            val mysql = MySQLManager(instance,"Man10MarketStock")
 
-            val rs = mysql.query("select * from stock_table;")?:return@execute
+            val list = db.query("select * from stock_table") { rs ->
+                rs.mapRows {
+                    StockData(
+                        it.getString("stock_name"),
+                        UUID.fromString(it.getString("uuid")),
+                        it.getInt("total_issued_stock"),
+                        it.getDate("last_issue_date")
+                    )
+                }
+            }.valueOrNull()
 
-            while (rs.next()){
-                val data = StockData(
-                    rs.getString("stock_name"),
-                    UUID.fromString(rs.getString("uuid")),
-                    rs.getInt("total_issued_stock"),
-                    rs.getDate("last_issue_date")
-                )
-
-                stockList.add(data)
+            if (list == null) {
+                instance.logger.severe("登録済み株式の読み込みに失敗しました。/mstock は正しく動作しません")
+                return@execute
             }
 
-            rs.close()
-            mysql.close()
-
+            stockList.addAll(list)
         }
     }
 
@@ -57,16 +59,23 @@ object Stock : CommandExecutor{
             return
         }
 
+        //先にDBへ書き、成功した場合だけアイテムの登録とキャッシュ追加を行う
+        val inserted = db.update(
+            "INSERT INTO stock_table (player, uuid, stock_name, total_issued_stock, last_issue_date) " +
+                    "VALUES (?, ?, ?, 0, now())",
+            owner.name, owner.uniqueId, name
+        ).valueOrNull()
+
+        if (inserted == null || inserted == 0) {
+            msg(p,"§c§l株式の登録に失敗しました")
+            return
+        }
+
         Bukkit.getScheduler().runTask(instance, Runnable {
             p.performCommand("mibop register $name 10 1")
         })
 
-        val data = StockData(name,owner.uniqueId,0,Date())
-        stockList.add(data)
-
-        val mysql = MySQLManager(instance,"Man10MarketStock")
-        mysql.execute("INSERT INTO stock_table (player, uuid, stock_name, total_issued_stock, last_issue_date) " +
-                "VALUES ('${owner.name}', '${owner.uniqueId}', '${name}', 0, now());")
+        stockList.add(StockData(name,owner.uniqueId,0,Date()))
 
         msg(p,"§e§l発行手続き完了")
     }
@@ -83,19 +92,37 @@ object Stock : CommandExecutor{
             return
         }
 
-        val data = stockList.first { it.name == name }
-        stockList.remove(data)
-        data.totalIssue = data.totalIssue+amount
-        stockList.add(data)
+        ItemBankAPI.addItemAmount(p.uniqueId,p.uniqueId,name,amount){ result ->
 
+            if (result == null) {
+                msg(p,"§c§l株式の発行に失敗しました")
+                return@addItemAmount
+            }
 
-        ItemBankAPI.addItemAmount(p.uniqueId,p.uniqueId,name,amount){
             thread.execute{
-                val mysql = MySQLManager(instance,"Man10MarketStock")
-                mysql.execute("UPDATE stock_table SET total_issued_stock = total_issued_stock+${amount},last_issue_date=now() WHERE stock_name = '${name}';")
+
+                val updated = db.update(
+                    "UPDATE stock_table SET total_issued_stock = total_issued_stock+?,last_issue_date=now() " +
+                            "WHERE stock_name = ?",
+                    amount, name
+                ).valueOrNull()
+
+                //現物は既に渡っているため、記録漏れが分かるようログに残す
+                if (updated == null || updated == 0) {
+                    instance.logger.severe("株式の総発行数を更新できませんでした stock=$name amount=$amount")
+                    msg(p,"§c§l発行数の記録に失敗しました。管理者に連絡してください")
+                    return@execute
+                }
+
+                //DBに書けてからキャッシュを進める
+                stockList.firstOrNull { it.name == name }?.let {
+                    it.totalIssue += amount
+                    it.lastIssue = Date()
+                }
+
                 msg(p,"§e§l株式を発行し、mibに保存しました")
 
-                asyncGetShareholder(name)!!.forEach {
+                asyncGetShareholder(name)?.forEach {
                     val pp = Bukkit.getOfflinePlayer(it.first).player
                     msg(pp,"§e§l${name}が株式を新規で${amount}株発行しました")
                 }
@@ -128,7 +155,13 @@ object Stock : CommandExecutor{
             return
         }
 
-        val shareholder = asyncGetShareholder(name)!!
+        //株主一覧が引けない状態で払うと、一部の株主に配当が渡らない
+        val shareholder = asyncGetShareholder(name)
+
+        if (shareholder == null) {
+            msg(p,"§c§l株主情報を取得できませんでした。しばらくしてからやり直してください")
+            return
+        }
 
         val totalStock = shareholder.sumOf { it.second }
 
@@ -151,33 +184,21 @@ object Stock : CommandExecutor{
 
         val map = HashMap<UUID,Int>()
 
-        val mysql = MySQLManager(instance, "Man10MarketStock")
-        val rs = mysql.query("select uuid,amount from item_storage where item_key='$name';") ?: return emptyList()
+        //倉庫に預けられている株
+        val storage = db.query("select uuid,amount from item_storage where item_key = ?", name) { rs ->
+            rs.mapRows { Pair(UUID.fromString(it.getString("uuid")), it.getInt("amount")) }
+        }.valueOrNull() ?: return null
 
-        while (rs.next()){
-            map[UUID.fromString(rs.getString("uuid"))] = rs.getInt("amount")
-        }
+        storage.forEach { map[it.first] = it.second }
 
-        rs.close()
-        mysql.close()
+        //売り指値に出ている株
+        val orders = db.query("select uuid,lot from order_table where item_id = ? and sell=1", name) { rs ->
+            rs.mapRows { Pair(UUID.fromString(it.getString("uuid")), it.getInt("lot")) }
+        }.valueOrNull() ?: return null
 
-        val rs2 = mysql.query("select uuid,lot from order_table where item_id='$name' and sell=1;") ?: return emptyList()
+        orders.forEach { map[it.first] = (map[it.first]?:0) + it.second }
 
-        while (rs2.next()){
-            val uuid = UUID.fromString(rs2.getString("uuid"))
-            map[uuid] = (map[uuid]?:0) + rs2.getInt("lot")
-        }
-
-        rs2.close()
-        mysql.close()
-
-        val list = mutableListOf<Pair<UUID,Int>>()
-
-        for (data in map){
-            list.add(Pair(data.key,data.value))
-        }
-
-        return list
+        return map.map { Pair(it.key, it.value) }
     }
 
     //サンプル発行

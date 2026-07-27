@@ -1,6 +1,8 @@
 package red.man10.man10market
 
 import org.bukkit.Bukkit
+import red.man10.man10market.util.mapRows
+import red.man10.man10market.util.valueOrNull
 import java.io.File
 import java.io.FileWriter
 import java.text.SimpleDateFormat
@@ -60,30 +62,32 @@ object MarketCandle {
         series.high = high
         series.low = low
 
-        Market.addJob {sql ->
+        Market.addJob { db ->
 
-            val rs = sql.query("SELECT * from hour_table where " +
-                    "item_id='${item}' and year=$year and month=$month and day=$day and hour=$hour")
+            val exists = db.query(
+                "SELECT id from hour_table where item_id=? and year=? and month=? and day=? and hour=?",
+                item, year, month, day, hour
+            ) { rs -> rs.next() }.valueOrNull() ?: return@addJob
 
             // レコードが生成されていなかったら、新規で挿入
-            if (rs == null || !rs.next()){
-                sql.execute("INSERT INTO hour_table " +
+            if (!exists){
+                db.update("INSERT INTO hour_table " +
                         "(item_id, open, high, low, close, year, month, day, hour, date, volume) " +
-                        "VALUES ('${item}', ${nowPrice}, ${nowPrice}, ${nowPrice}, ${nowPrice}, " +
-                        "${year}, ${month}, ${day}, ${hour}, now(), ${volume})")
+                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, now(), ?)",
+                    item, nowPrice, nowPrice, nowPrice, nowPrice, year, month, day, hour, volume)
 
                 hourlyCandleCache.remove(item)
-                sql.close()
                 return@addJob
             }
 
-            rs.close()
-            sql.close()
-
             //価格情報の更新
-            sql.execute("UPDATE hour_table SET " +
-                    "high=$high,low=$low,close=$nowPrice,volume=volume+${volume} where " +
-                    "item_id='${item}' and year=$year and month=$month and day=$day and hour=$hour")
+            val updated = db.update("UPDATE hour_table SET " +
+                    "high=?,low=?,close=?,volume=volume+? where " +
+                    "item_id=? and year=? and month=? and day=? and hour=?",
+                high, low, nowPrice, volume, item, year, month, day, hour).valueOrNull() ?: return@addJob
+
+            //書き込めなかった場合はキャッシュを進めず、次回に同じ足を作り直させる
+            if (updated == 0) return@addJob
 
             hourlyCandleCache[item] = Pair(series,data.second)
         }
@@ -116,30 +120,32 @@ object MarketCandle {
         series.high = high
         series.low = low
 
-        Market.addJob {sql ->
+        Market.addJob { db ->
 
-            val rs = sql.query("SELECT * from day_table where " +
-                    "item_id='${item}' and year=$year and month=$month and day=$day")
+            val exists = db.query(
+                "SELECT id from day_table where item_id=? and year=? and month=? and day=?",
+                item, year, month, day
+            ) { rs -> rs.next() }.valueOrNull() ?: return@addJob
 
             // レコードが生成されていなかったら、新規で挿入
-            if (rs == null || !rs.next()){
-                sql.execute("INSERT INTO day_table " +
+            if (!exists){
+                db.update("INSERT INTO day_table " +
                         "(item_id, open, high, low, close, year, month,day, date, volume) " +
-                        "VALUES ('${item}', ${nowPrice}, ${nowPrice}, ${nowPrice}, ${nowPrice}, " +
-                        "${year}, ${month}, ${day}, now(), ${volume})")
+                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, now(), ?)",
+                    item, nowPrice, nowPrice, nowPrice, nowPrice, year, month, day, volume)
 
                 dailyCandleCache.remove(item)
-                sql.close()
                 return@addJob
             }
 
-            rs.close()
-            sql.close()
-
             //価格情報の更新
-            sql.execute("UPDATE day_table SET " +
-                    "high=$high,low=$low,close=$nowPrice,volume=volume+${volume} where " +
-                    "item_id='${item}' and year=$year and month=$month and day=$day")
+            val updated = db.update("UPDATE day_table SET " +
+                    "high=?,low=?,close=?,volume=volume+? where " +
+                    "item_id=? and year=? and month=? and day=?",
+                high, low, nowPrice, volume, item, year, month, day).valueOrNull() ?: return@addJob
+
+            //書き込めなかった場合はキャッシュを進めず、次回に同じ足を作り直させる
+            if (updated == 0) return@addJob
 
             dailyCandleCache[item] = Pair(series,data.second)
         }
@@ -147,9 +153,27 @@ object MarketCandle {
 
     private fun writeCSV(item:String, tf:String){
 
-        Market.addJob {sql ->
+        Market.addJob { db ->
+
             val id = Market.getItemNumber(item)
-            val rs = sql.query("SELECT date,open,high,low,close,volume from ${tf}_table where item_id='$item' order by date desc LIMIT 100")?:return@addJob
+
+            //テーブル名はプレースホルダにできないため、受け付ける値を限定しておく
+            val table = when (tf) {
+                "hour" -> "hour_table"
+                "day" -> "day_table"
+                else -> return@addJob
+            }
+
+            val rows = db.query(
+                "SELECT date,open,high,low,close,volume from $table where item_id=? order by date desc LIMIT 100",
+                item
+            ) { rs ->
+                rs.mapRows {
+                    "${SimpleDateFormat("yyyy-MM-dd HH:00:00").format(it.getTimestamp("date"))}," +
+                            "${it.getDouble("open")},${it.getDouble("high")}," +
+                            "${it.getDouble("low")},${it.getDouble("close")},${it.getInt("volume")}\n"
+                }
+            }.valueOrNull() ?: return@addJob
 
             try {
 
@@ -159,28 +183,12 @@ object MarketCandle {
                 }
 
                 val csv = File(Man10Market.instance.dataFolder.path+"/$tf/$id.csv")
-                val writer = FileWriter(csv)
-                writer.write("date,open,high,low,close,volume\n")
 
-                val tempList = mutableListOf<String>()
-
-                while (rs.next()){
-                    val date = rs.getTimestamp("date")
-                    val open = rs.getDouble("open")
-                    val high = rs.getDouble("high")
-                    val low = rs.getDouble("low")
-                    val close = rs.getDouble("close")
-                    val volume = rs.getInt("volume")
-                    tempList.add("${SimpleDateFormat("yyyy-MM-dd HH:00:00").format(date)}," +
-                            "${open},${high},${low},${close},${volume}\n")
+                FileWriter(csv).use { writer ->
+                    writer.write("date,open,high,low,close,volume\n")
+                    rows.reversed().forEach { writer.write(it) }
                 }
 
-                tempList.reverse()
-                tempList.forEach { writer.write(it) }
-
-                rs.close()
-                sql.close()
-                writer.close()
             }catch (e:Exception){
                 Bukkit.getLogger().warning(e.message)
             }

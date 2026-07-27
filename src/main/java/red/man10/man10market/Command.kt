@@ -74,7 +74,7 @@ object Command : CommandExecutor {
 
                         isMarketOpen = false
 
-                        Market.interruptTransactionQueue()
+                        Market.stopTransactionQueue()
                         sender.sendMessage("§l注文執行システムの停止")
 
                         instance.loadMarketConfig()
