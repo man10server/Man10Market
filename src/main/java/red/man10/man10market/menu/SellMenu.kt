@@ -1,12 +1,15 @@
 package red.man10.man10market.menu
 
+import org.bukkit.Bukkit
 import org.bukkit.Material
 import org.bukkit.entity.Player
 import org.bukkit.inventory.Inventory
 import red.man10.man10itembank.ItemBankAPI
 import red.man10.man10itembank.ItemData
 import red.man10.man10itembank.menu.MenuFramework
+import red.man10.man10market.Man10Market.Companion.instance
 import red.man10.man10market.Market
+import red.man10.man10market.Util.msg
 
 class SellMenu(p: Player) : MenuFramework(p, 54, "§c§lアイテムを売る") {
 
@@ -39,12 +42,66 @@ class SellMenu(p: Player) : MenuFramework(p, 54, "§c§lアイテムを売る") 
             item.amount = 0
         }
 
-        sellData.forEach {
-            ItemBankAPI.addItemAmount(p.uniqueId, p.uniqueId, it.key, it.value) { _ ->
-                Market.sendMarketSell(p.uniqueId, it.key, it.value)
+        sellData.forEach { (key, amount) ->
+
+            ItemBankAPI.addItemAmount(p.uniqueId, p.uniqueId, key, amount) { result ->
+
+                //現物はすでにメニューから消しているため、倉庫へ入らなかった分は必ず返す
+                if (result == null) {
+                    msg(p, "§c§l${key}をアイテムバンクに預けられなかったため返却しました")
+                    giveBack(key, amount)
+                    return@addItemAmount
+                }
+
+                Market.sendMarketSell(p.uniqueId, key, amount)
             }
         }
 
+    }
+
+    /**
+     * 倉庫へ書き込めなかったアイテムを現物で返す。
+     *
+     * 旧実装は書き込みの成否を見ずにメニューからアイテムを消し、失敗しても
+     * そのまま sendMarketSell を呼んでいたため、DB障害時はアイテムが消えていた。
+     */
+    private fun giveBack(key: String, amount: Int) {
+
+        val template = ItemBankAPI.getItemData(key)?.item
+
+        if (template == null) {
+            instance.logger.severe(
+                "返却するアイテムを特定できませんでした player=${p.name} uuid=${p.uniqueId} " +
+                        "item_key=$key amount=$amount"
+            )
+            return
+        }
+
+        Bukkit.getScheduler().runTask(instance, Runnable {
+
+            if (!p.isOnline) {
+                //返却先が居ないので、手動で復旧できるようログに残す
+                instance.logger.severe(
+                    "返却できませんでした player=${p.name} uuid=${p.uniqueId} item_key=$key amount=$amount"
+                )
+                return@Runnable
+            }
+
+            var rest = amount
+            val max = template.maxStackSize.coerceAtLeast(1)
+
+            while (rest > 0) {
+
+                val stack = template.clone()
+                stack.amount = minOf(rest, max)
+                rest -= stack.amount
+
+                //入り切らない分は足元に落とす
+                p.inventory.addItem(stack).values.forEach { leftover ->
+                    p.world.dropItem(p.location, leftover)
+                }
+            }
+        })
     }
 
 }
