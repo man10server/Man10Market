@@ -45,22 +45,6 @@ create table if not exists execution_log
         primary key (id)
 );
 
-create table if not exists stock_table
-(
-    id                 int auto_increment,
-    player             varchar(16) null,
-    uuid               varchar(36) null,
-    stock_name         varchar(64) null,
-    total_issued_stock int         null,
-    last_issue_date    datetime    null,
-    constraint stock_table_pk
-        primary key (id)
-);
-
-create index stock_table_uuid_stock_name_index
-    on stock_table (uuid, stock_name);
-
-
 create table if not exists hour_table
 (
     id      int auto_increment
@@ -99,24 +83,6 @@ create table if not exists day_table
 
 create index day_table_item_id_year_month_day_index
     on day_table (item_id, year, month, day, date);
-
-create table if not exists assistant_conversation
-(
-    id              INT AUTO_INCREMENT,
-    uuid            VARCHAR(36)             NOT NULL,  -- プレイヤーのUUID
-    player          VARCHAR(16)             NOT NULL,  -- プレイヤー名
-    message         TEXT                    NOT NULL,  -- プレイヤーからのメッセージ
-    response        TEXT                    NOT NULL,  -- アシスタントからの応答
-    created_at      DATETIME DEFAULT NOW()  NOT NULL,  -- 作成日時
-    CONSTRAINT assistant_conversation_pk
-        PRIMARY KEY (id)
-);
-
-create index assistant_conversation_uuid_index
-    on assistant_conversation (uuid);
-
-create index assistant_conversation_created_at_index
-    on assistant_conversation (created_at);
 
 
 -- SELECT

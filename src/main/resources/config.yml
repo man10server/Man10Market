@@ -63,5 +63,3 @@ mysql:
     validationTimeoutMs: 1000
     # この時間returnされないコネクションを警告する(0で無効)
     leakDetectionThresholdMs: 30000
-
-OpenAIKey:
