@@ -18,7 +18,6 @@ import red.man10.man10market.map.PriceMap
 import red.man10.man10market.menu.BuyMenu
 import red.man10.man10market.menu.MainMenu
 import red.man10.man10market.menu.SellMenu
-import red.man10.man10market.assistant.Assistant
 import java.text.SimpleDateFormat
 import java.util.*
 
@@ -26,7 +25,6 @@ object Command : CommandExecutor {
 
     const val OP = "market.op"
     const val USER = "market.user"
-    const val ASSISTANT = "market.assistant"
     private val sdf = SimpleDateFormat("yyyy-MM-dd hh:mm")
 
 
@@ -82,9 +80,6 @@ object Command : CommandExecutor {
 
                         Market.runTransactionQueue()
                         sender.sendMessage("§l注文執行システムの再開")
-
-                        Man10Market.setupAssistant()
-                        sender.sendMessage("§lAIアシスタントの再起動")
 
                         isMarketOpen = true
 
@@ -190,22 +185,6 @@ object Command : CommandExecutor {
 
                 Market.sendMarketBuy(sender.uniqueId, item, lot)
 
-            }
-
-            "gpt" -> {
-                if (sender !is Player) return false
-                if (!sender.hasPermission(ASSISTANT)) return false
-
-                if (args.size < 2) {
-                    msg(sender, "§c§l[開発中機能]/mce gpt <質問内容>")
-                    return true
-                }
-
-                msg(sender, "§aアシスタントの応答を待っています...§k§lX")
-
-                val question = args.drop(1).joinToString(" ")
-                Assistant.getInstance().ask(sender, question)
-                return true
             }
 
             "marketsell" -> {
