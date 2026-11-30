@@ -3,6 +3,7 @@ package red.man10.man10market
 import org.bukkit.Bukkit
 import org.bukkit.command.CommandSender
 import org.bukkit.entity.Player
+import org.bukkit.inventory.ItemStack
 import red.man10.man10itembank.ItemBankAPI
 import red.man10.man10itembank.ItemData
 import red.man10.man10itembank.Man10ItemBank
@@ -171,21 +172,46 @@ object Market {
 
         Bukkit.getScheduler().runTask(instance, Runnable {
 
-            if (!p.isOnline || p.inventory.firstEmpty() == -1) {
+            //入る個数を先に数え、入る分だけをアイテムバンクから取り出す。
+            //空きスロットの有無だけで判断すると、同じアイテムの半端なスタックに入る分まで渡せなくなる
+            val template = ItemBankAPI.getItemData(item)?.item
+            val deliver = if (template == null || !p.isOnline) 0 else minOf(amount, countSpace(p, template))
+
+            if (deliver <= 0) {
                 msg(p, "§cインベントリに空きがないため、アイテムバンク(/mib)に収納しました")
                 return@Runnable
             }
 
-            ItemData.changeItemAmount(p.uniqueId, p.uniqueId, itemId, -amount, "TakeItem") { taken ->
+            if (deliver < amount) {
+                msg(p, "§cインベントリに入り切らない${amount - deliver}個は、アイテムバンク(/mib)に収納しました")
+            }
+
+            ItemData.changeItemAmount(p.uniqueId, p.uniqueId, itemId, -deliver, "TakeItem") { taken ->
 
                 if (taken !is StockResult.Updated) {
                     msg(p, "§c購入したアイテムを取り出せなかったため、アイテムバンク(/mib)に収納しました")
                     return@changeItemAmount
                 }
 
-                Bukkit.getScheduler().runTask(instance, Runnable { giveItem(p, item, itemId, amount) })
+                Bukkit.getScheduler().runTask(instance, Runnable { giveItem(p, item, itemId, deliver) })
             }
         })
+    }
+
+    /** インベントリ(防具とオフハンドを除く36枠)に、そのアイテムがあと何個入るか */
+    private fun countSpace(p: Player, template: ItemStack): Int {
+
+        val max = template.maxStackSize.coerceAtLeast(1)
+        var space = 0
+
+        for (stack in p.inventory.storageContents) {
+            when {
+                stack == null || stack.type.isAir -> space += max
+                stack.isSimilar(template) -> space += (max - stack.amount).coerceAtLeast(0)
+            }
+        }
+
+        return space
     }
 
     //メインスレッドで実行する。渡せなかった分はアイテムバンクへ戻す
