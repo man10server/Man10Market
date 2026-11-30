@@ -154,6 +154,8 @@ object Command : CommandExecutor {
 
             "allprice"->{
 
+                if (!sender.hasPermission(USER)) return false
+
                 Market.addJob {
 
                     Market.getItemIndex().forEach {
