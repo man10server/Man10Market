@@ -72,7 +72,8 @@ object MarketData {
         }
 
         //高値更新
-        if (last.high < price.high) {
+        //取引の履歴がまだ無い銘柄(最高値が0)に最初の買い指値が入っただけでは、更新として扱わない
+        if (last.high > 0 && last.high < price.high) {
             Bukkit.broadcast(Component.text("${prefix}§a§lマーケット速報！！${item}:${format(price.high)}円 過去最高値更新！！！"))
         }
 
