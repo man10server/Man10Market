@@ -7,6 +7,7 @@ import red.man10.man10itembank.ItemBankAPI
 import red.man10.man10itembank.menu.MenuFramework
 import red.man10.man10market.Man10Market
 import red.man10.man10market.Market
+import red.man10.man10market.OrderBookLevelResponse
 import red.man10.man10market.Util
 
 class BuyMenu(p: Player, private val item: String) : MenuFramework(p, 9, "§a§lクリックしてアイテムを買う") {
@@ -22,21 +23,22 @@ class BuyMenu(p: Player, private val item: String) : MenuFramework(p, 9, "§a§l
         setButton(infoButton, 0)
         setButton(infoButton, 8)
 
-        Market.getOrderList(item) { order ->
+        Market.getOrderBook(item) { book ->
 
-            val sells = order?.filter { o -> o.sell }
+            val sells = book?.sell
+            val template = data?.item
 
-            if (sells.isNullOrEmpty()) {
+            if (sells.isNullOrEmpty() || template == null) {
                 Util.msg(p, "§c§l現在のこのアイテムの注文がありません")
                 Bukkit.getScheduler().runTask(Man10Market.instance, Runnable { p.closeInventory() })
-                return@getOrderList
+                return@getOrderBook
             }
 
             tradeLot.forEach {
 
-                val button = Button(data!!.item!!.type)
-                if (data.item!!.hasItemMeta() && data.item!!.itemMeta.hasCustomModelData()) {
-                    button.cmd(data.item!!.itemMeta.customModelData)
+                val button = Button(template.type)
+                if (template.hasItemMeta() && template.itemMeta.hasCustomModelData()) {
+                    button.cmd(template.itemMeta.customModelData)
                 }
 
                 button.title("§e§l${it}個買う (予想必要金額${Util.format(getRequirePrice(it, sells))}円)")
@@ -56,19 +58,20 @@ class BuyMenu(p: Player, private val item: String) : MenuFramework(p, 9, "§a§l
         }
     }
 
-    private fun getRequirePrice(lot: Int, list: List<Market.OrderData>): Double {
+    //売りの指値を安い順に買っていった場合の合計額
+    private fun getRequirePrice(lot: Int, sells: List<OrderBookLevelResponse>): Double {
         //残り個数
-        var remainAmount = lot
+        var remainAmount = lot.toLong()
         var requirePrice = 0.0
 
-        for (order in list.sortedBy { it.price }) {
+        for (level in sells) {
 
             if (remainAmount <= 0)
                 return requirePrice
 
-            val trade = if (order.lot > remainAmount) remainAmount else order.lot
+            val trade = if (level.lot > remainAmount) remainAmount else level.lot
 
-            requirePrice += trade * order.price
+            requirePrice += trade * level.price
             remainAmount -= trade
 
         }

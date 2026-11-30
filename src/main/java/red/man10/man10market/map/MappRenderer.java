@@ -23,7 +23,6 @@ import org.bukkit.map.MinecraftFont;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.util.BoundingBox;
 import org.bukkit.util.Vector;
-import red.man10.man10bank.service.VaultManager;
 
 import javax.imageio.ImageIO;
 import java.awt.*;
@@ -70,7 +69,6 @@ public class MappRenderer extends MapRenderer implements Listener {
     public static MappRenderer getInstance() {
         return sharedInstance;
     }
-    public static VaultManager vaultManager;
 
     static int getMapId(ItemStack map){
 
@@ -700,9 +698,6 @@ public class MappRenderer extends MapRenderer implements Listener {
         loadImages(plugin);
         setupMaps(plugin);
         MappRenderer.plugin = plugin;
-        vaultManager = new VaultManager(plugin);
-
-        PriceMap.registerPriceMap();
     }
 
 

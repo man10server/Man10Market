@@ -1,0 +1,148 @@
+package red.man10.man10market
+
+import java.util.UUID
+
+/*
+ * Man10MarketService の API でやり取りする本文の形。
+ * 項目名は API の JSON と同じにしてある(Man10MarketService の docs/API.md を参照)。
+ * 値が null の項目は、送る時に省かれる。
+ */
+
+////////////////////////////////
+//      要求
+////////////////////////////////
+
+/** 成行注文。side は Buy か Sell */
+data class MarketOrderBody(
+    val requestId: UUID,
+    val uuid: UUID,
+    val playerName: String,
+    val itemId: Int,
+    val side: String,
+    val amount: Int,
+)
+
+/** 指値注文。price は 1 以上の整数 */
+data class LimitOrderBody(
+    val requestId: UUID,
+    val uuid: UUID,
+    val playerName: String,
+    val itemId: Int,
+    val side: String,
+    val amount: Int,
+    val price: Long,
+)
+
+/**
+ * 指値注文の取り消し。
+ *
+ * @param uuid 取り消しを求めたプレイヤー。本人の注文しか取り消せない。
+ *             運営による取り消しでは playerName と共に null にし、誰の注文でも取り消せる
+ */
+data class CancelOrderBody(
+    val requestId: UUID,
+    val uuid: UUID?,
+    val playerName: String?,
+)
+
+////////////////////////////////
+//      応答
+////////////////////////////////
+
+/**
+ * 取引は成立したのに、代金や返金を銀行に入金できなかったもの。
+ * 自動では再入金されないので、運営が確認して対応する。
+ */
+data class BankFailureResponse(
+    val executionId: Int,
+    val uuid: String,
+    val amount: Double,
+    val bankRequestId: String?,
+)
+
+data class FillResponse(val price: Double, val amount: Int)
+
+/**
+ * 成行注文の結果。
+ *
+ * @param stopReason 注文した数量に達する前に止まった理由。
+ *                   Filled(全て約定) / NoMatchingOrders(板が尽きた) /
+ *                   InsufficientFunds(残高不足) / InsufficientStock(在庫不足)
+ */
+data class MarketOrderResponse(
+    val itemId: Int,
+    val itemKey: String,
+    val side: String,
+    val requestedAmount: Int,
+    val filledAmount: Int,
+    val totalPrice: Double,
+    val fills: List<FillResponse>?,
+    val stopReason: String?,
+    val bankFailures: List<BankFailureResponse>?,
+)
+
+data class LimitOrderResponse(
+    val orderId: Int,
+    val itemId: Int,
+    val itemKey: String,
+    val side: String,
+    val price: Double,
+    val amount: Int,
+    val totalPrice: Double,
+)
+
+/** 取り消しの結果。買いは refundAmount を銀行へ返金し、売りは amount 個を倉庫へ戻している */
+data class CancelOrderResponse(
+    val orderId: Int,
+    val itemKey: String,
+    val side: String,
+    val amount: Int,
+    val refundAmount: Double,
+    val bankFailures: List<BankFailureResponse>?,
+)
+
+data class PlayerOrdersResponse(val uuid: String, val orders: List<OrderResponse>?)
+
+/** 出している指値注文。lot は、まだ約定していない残りの数量 */
+data class OrderResponse(
+    val orderId: Int,
+    val itemKey: String,
+    val side: String,
+    val price: Double,
+    val lot: Int,
+    val entryDate: String?,
+)
+
+/** 板。同じ価格の指値をまとめてある。sell は安い順、buy は高い順 */
+data class OrderBookResponse(
+    val itemId: Int,
+    val itemKey: String,
+    val bid: Double,
+    val ask: Double,
+    val sell: List<OrderBookLevelResponse>?,
+    val buy: List<OrderBookLevelResponse>?,
+)
+
+data class OrderBookLevelResponse(val price: Double, val lot: Long, val orders: Long)
+
+/** 所有アイテムの評価額。倉庫の在庫と、売りの指値に出している分を、現在の買値で評価した合計 */
+data class EstateResponse(val uuid: String, val estate: Double)
+
+data class MarketStateResponse(val marketOpen: Boolean)
+
+data class BankFailureListResponse(val failures: List<BankFailureDetailResponse>?)
+
+/** 未解決の入金失敗。totalPrice が、入金されていない金額 */
+data class BankFailureDetailResponse(
+    val executionId: Int,
+    val uuid: String,
+    val player: String?,
+    val itemKey: String?,
+    val amount: Int,
+    val totalPrice: Double,
+    val exeType: String?,
+    val bankRequestId: String?,
+    val datetime: String?,
+)
+
+data class BankFailureResolvedResponse(val executionId: Int, val bankStatus: String?)
