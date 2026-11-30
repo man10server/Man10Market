@@ -17,7 +17,10 @@ class SellMenu(p: Player) : MenuFramework(p, 54, "§c§lアイテムを売る") 
     override fun init() {
         val putButton = Button(Material.RED_STAINED_GLASS_PANE)
         putButton.title("§c§lクリックしてすべて売る")
-        putButton.lore(mutableListOf("§c売却に失敗したアイテムは/mibに保存されます"))
+        putButton.lore(mutableListOf(
+            "§c売却に失敗したアイテムは/mibに保存されます",
+            "§e売らずに閉じた場合、アイテムは手元に戻ります"
+        ))
 
         putButton.setClickAction { e ->
             sellItems(p, e.inventory)
@@ -25,9 +28,33 @@ class SellMenu(p: Player) : MenuFramework(p, 54, "§c§lアイテムを売る") 
 
         arrayOf(45, 46, 47, 48, 49, 50, 51, 52, 53).forEach { setButton(putButton, it) }
 
+        //閉じただけでは売らない。成行売りは取り消せないので、売るのはボタンを押した時だけにする
         setCloseAction { e ->
-            sellItems(p, e.inventory)
+            returnItems(e.inventory)
         }
+    }
+
+    /** メニューに残っているアイテムを、売らずに現物のまま返す */
+    private fun returnItems(menu: Inventory) {
+
+        val remaining = mutableListOf<ItemStack>()
+
+        for (i in 0 until 45) {
+
+            val item = menu.getItem(i) ?: continue
+
+            //ボタンが紛れ込んだ場合。プレイヤーに渡すとメニューの外でボタンが増える
+            if (!Button.isButton(item) && !item.type.isAir && item.amount > 0) {
+                remaining.add(item.clone())
+            }
+
+            menu.setItem(i, null)
+        }
+
+        if (remaining.isEmpty()) return
+
+        msg(p, "§e売却せずに閉じたため、アイテムを返却しました")
+        giveBack(remaining, "売却メニューを閉じた")
     }
 
     private fun sellItems(p: Player, menu: Inventory) {
