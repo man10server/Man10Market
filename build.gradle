@@ -21,11 +21,10 @@ repositories {
 
 dependencies {
     compileOnly 'io.papermc.paper:paper-api:1.21.8-R0.1-SNAPSHOT'
-    compileOnly fileTree(dir: 'libs', include: '*.jar')
+    // 通信と銘柄の一覧は Man10ItemBank が持っているものを使う
+    compileOnly files('libs/Man10ItemBank.jar')
     compileOnly "org.jetbrains.kotlin:kotlin-stdlib-jdk8"
     compileOnly "org.jetbrains.kotlin:kotlin-reflect"
-    // plugin.yml の libraries: で実行時に読み込まれるためcompileOnly
-    compileOnly 'com.zaxxer:HikariCP:5.1.0'
 }
 
 def targetJavaVersion = 21
