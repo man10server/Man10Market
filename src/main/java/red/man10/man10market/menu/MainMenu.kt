@@ -37,7 +37,8 @@ class MainMenu(p: Player, private val page: Int) : MenuFramework(p, 54, "§6§lM
 
             val price = Market.getPrice(item)
 
-            val askText = if (price.ask== Double.MAX_VALUE) "注文なし" else "${Util.format(price.ask)}円"
+            //売りの指値が無い時の売値は0
+            val askText = if (price.ask== 0.0) "注文なし" else "${Util.format(price.ask)}円"
             val bidText = if (price.bid== 0.0) "注文なし" else "${Util.format(price.bid)}円"
 
             button.lore(
