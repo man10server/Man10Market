@@ -167,6 +167,8 @@ object Command : CommandExecutor {
 
             "allprice"->{
 
+                if (!sender.hasPermission(USER)) return false
+
                 Market.getItemIndex().forEach {
                     val price = Market.getPrice(it)
                     sender.sendMessage("$it 価格:${price.price}円 売値:${price.ask}円 買値:${price.bid}円")
@@ -503,9 +505,8 @@ object Command : CommandExecutor {
                     .hoverEvent(HoverEvent.showText(text("§6§l/mce ordersell $item <購入単価> <個数>")))
             )
 
-            p.sendMessage(text("$prefix §b§l§n[クリックしてチャートを開く]")
-                .clickEvent(ClickEvent.openUrl("https://man10.red/mce/?mode=day&id=${Market.getItemNumber(item)}"))
-                .hoverEvent(HoverEvent.showText(text("§6§lWebブラウザで日足のチャートをみる"))))
+            //チャートのページは作り直すまで使えないので、リンクは出さない
+            p.sendMessage(text("$prefix §7§lチャートは準備中です"))
 
             msg(p, "")
 

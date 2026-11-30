@@ -140,7 +140,7 @@ public class PriceMap {
 
         String strPrice = Util.INSTANCE.format(price.getPrice(), 0);
 
-        if (price.getBid() == 0 || price.getAsk() == Double.MAX_VALUE) {
+        if (price.getBid() == 0 || price.getAsk() == 0) {
             strPrice = "仲直未定";
         }
 
@@ -149,7 +149,7 @@ public class PriceMap {
         g.setColor(Color.GREEN);
         g.setFont(baseFont.deriveFont(Font.BOLD, 16));
 
-        if (price.getAsk() == Double.MAX_VALUE) {
+        if (price.getAsk() == 0) {
             MappDraw.drawShadowString(g, "売り注文なし", Color.GREEN, Color.black, 4, 80);
         } else {
             g.setFont(baseFont.deriveFont(Font.BOLD, 16));
