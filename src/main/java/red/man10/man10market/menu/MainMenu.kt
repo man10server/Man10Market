@@ -93,8 +93,8 @@ class MainMenu(p: Player, private val page: Int) : MenuFramework(p, 54, "§6§lM
 
         }
 
-        //next
-        if (menu.getItem(44) != null) {
+        //next(このページに収まらない銘柄がある時だけ出す)
+        if (itemIndex.size > (page + 1) * 45) {
             val next = Button(Material.RED_STAINED_GLASS_PANE)
             next.title("次のページへ")
             next.setClickAction { MainMenu(p, page + 1).open() }
