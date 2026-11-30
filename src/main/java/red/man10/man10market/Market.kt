@@ -255,7 +255,13 @@ object Market {
             val order = result.value
 
             msg(p, "§e§l${order.filledAmount}個売却")
-            msg(p, "§e銀行に${format(order.totalPrice)}円追加されました")
+
+            //入金に失敗した分は「追加された」と伝えない(下の showBankFailures で、失敗したことを伝える)
+            val paid = order.totalPrice - failedAmount(order.bankFailures)
+
+            if (paid > 0) {
+                msg(p, "§e銀行に${format(paid)}円追加されました")
+            }
 
             val rest = order.requestedAmount - order.filledAmount
 
@@ -408,7 +414,15 @@ object Market {
             val canceled = result.value
 
             if (canceled.side == BUY) {
-                requester.sendMessage("$prefix§e§l${canceled.itemKey}の指値買いを取り消し、${format(canceled.refundAmount)}円を銀行に返金しました")
+
+                //返金に失敗した分は「返金した」と伝えない(取り消し自体は成立している)
+                val refunded = canceled.refundAmount - failedAmount(canceled.bankFailures)
+
+                if (refunded > 0) {
+                    requester.sendMessage("$prefix§e§l${canceled.itemKey}の指値買いを取り消し、${format(refunded)}円を銀行に返金しました")
+                } else {
+                    requester.sendMessage("$prefix§e§l${canceled.itemKey}の指値買いを取り消しました")
+                }
             } else {
                 requester.sendMessage("$prefix§e§l${canceled.itemKey}の指値売りを取り消し、${canceled.amount}個をアイテムバンクに戻しました")
             }
@@ -462,6 +476,10 @@ object Market {
         is ApiResult.Unknown -> "§c§l${result.message}"
         is ApiResult.Success -> ""
     }
+
+    /** 銀行に入金できなかった金額の合計 */
+    private fun failedAmount(failures: List<BankFailureResponse>?): Double =
+        failures.orEmpty().sumOf { it.amount }
 
     /**
      * 取引は成立したが、代金や返金を銀行に入金できなかった場合に、その内容を伝える。
