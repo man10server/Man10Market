@@ -42,8 +42,8 @@ Man10サーバー用の総合的な取引所プラグインです。プレイヤ
 ### 取引コマンド
 - `/mce marketbuy <銘柄名> <個数>` - 成行買い注文
 - `/mce marketsell <銘柄名> <個数>` - 成行売り注文
-- `/mce orderbuy <銘柄名> <個数> <価格>` - 指値買い注文
-- `/mce ordersell <銘柄名> <個数> <価格>` - 指値売り注文
+- `/mce orderbuy <銘柄名> <単価> <個数>` - 指値買い注文
+- `/mce ordersell <銘柄名> <単価> <個数>` - 指値売り注文
 - `/mce ordercancel <注文ID>` - 指値注文をキャンセル
 - `/mce showorder` - 自分の注文一覧を表示
 
