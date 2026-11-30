@@ -104,7 +104,7 @@ object Command : CommandExecutor {
                                 return@getUserOrderList
                             }
 
-                            orders.forEach { sender.sendMessage(orderLine(it)) }
+                            orders.forEach { sender.sendMessage(orderLine(it, withItem = true)) }
 
                             val totalBuy = orders.filter { it.buy }.sumOf { it.price * it.lot }
                             val totalSell = orders.filter { it.sell }.sumOf { it.price * it.lot }
@@ -311,7 +311,7 @@ object Command : CommandExecutor {
                         return@getUserOrderList
                     }
 
-                    orders.forEach { sender.sendMessage(orderLine(it)) }
+                    orders.forEach { sender.sendMessage(orderLine(it, withItem = true)) }
 
                     val totalBuy = orders.filter { it.buy }.sumOf { it.price * it.lot }
                     val totalSell = orders.filter { it.sell }.sumOf { it.price * it.lot }
@@ -376,9 +376,14 @@ object Command : CommandExecutor {
         return false
     }
 
-    //指値注文1件の表示。[X]を押すと取り消す
-    private fun orderLine(order: Market.OrderData) = text(
-        "$prefix${if (order.buy) "§a§l買" else "§c§l売"} 単価:${format(order.price)} 個数:${order.lot}"
+    /**
+     * 指値注文1件の表示。[X]を押すと取り消す。
+     *
+     * @param withItem 銘柄名を出すか。複数の銘柄の注文を並べる一覧では出す
+     */
+    private fun orderLine(order: Market.OrderData, withItem: Boolean) = text(
+        "$prefix${if (order.buy) "§a§l買" else "§c§l売"} ${if (withItem) "${order.item} " else ""}" +
+                "単価:${format(order.price)} 個数:${order.lot}"
     )
         .hoverEvent(HoverEvent.showText(text("§a§l注文日時:${order.date?.format(dateFormat) ?: "不明"}")))
         .append(text(" §f§l[X]").clickEvent(ClickEvent.runCommand("/mce ordercancel ${order.orderID}")))
@@ -519,7 +524,7 @@ object Command : CommandExecutor {
                     return@getUserOrderList
                 msg(p, "§b§l==========[ 指値注文 ]==========")
 
-                yourOrder.forEach { p.sendMessage(orderLine(it)) }
+                yourOrder.forEach { p.sendMessage(orderLine(it, withItem = false)) }
             }
         }
 
