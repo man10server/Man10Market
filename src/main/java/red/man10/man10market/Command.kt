@@ -33,9 +33,18 @@ object Command : CommandExecutor {
         if (label != "mce")return false
 
         //開閉の状態はサービスが持っており、Man10ItemBank が一定間隔で取得している
-        if (!ItemData.isMarketOpen && !sender.hasPermission(OP)) {
-            sender.sendMessage("${prefix}§c§l現在取引所は閉場しております")
-            return true
+        if (!sender.hasPermission(OP)) {
+
+            //起動してから一度もサービスに繋がっていない間は、開いているかどうかが分からない
+            if (!ItemData.isMarketStateKnown) {
+                sender.sendMessage(prefix + UNAVAILABLE)
+                return true
+            }
+
+            if (!ItemData.isMarketOpen) {
+                sender.sendMessage("${prefix}§c§l現在取引所は閉場しております")
+                return true
+            }
         }
 
         if (args.isEmpty()) {
