@@ -25,6 +25,7 @@ class Man10Market : JavaPlugin() {
         instance = this
 
         getCommand("mce")!!.setExecutor(Command)
+        server.pluginManager.registerEvents(BankFailures, this)
 
         MappRenderer.setup(this)
         PriceMap.loadFont(this)

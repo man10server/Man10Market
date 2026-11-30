@@ -61,6 +61,8 @@ object Command : CommandExecutor {
                     sender.sendMessage("§l/mce op off : Close market to public.")
                     sender.sendMessage("§l/mce op showorder <uuid> : Show orders you select.")
                     sender.sendMessage("§l/mce op map <銘柄名> : Get price map.")
+                    sender.sendMessage("§l/mce op bankfailures : Show payouts that failed to reach the bank.")
+                    sender.sendMessage("§l/mce op resolve <取引番号> : Mark a failed payout as handled.")
 
                     return true
                 }
@@ -103,6 +105,20 @@ object Command : CommandExecutor {
                         }
 
                         return true
+                    }
+
+                    "bankfailures" -> BankFailures.showAll(sender)
+
+                    "resolve" -> {
+
+                        val executionId = args.getOrNull(2)?.toIntOrNull()
+
+                        if (args.size != 3 || executionId == null) {
+                            sender.sendMessage("§l/mce op resolve <取引番号>")
+                            return true
+                        }
+
+                        BankFailures.resolve(sender, executionId)
                     }
 
                     "map" -> {
