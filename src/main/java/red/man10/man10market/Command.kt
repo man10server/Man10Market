@@ -105,7 +105,7 @@ object Command : CommandExecutor {
 
                             orders.forEach {
                                 val color = if (it.buy) "§a§l買" else "§c§l売"
-                                val info = text("$prefix$color 単価:${format(it.price)} 個数:${it.lot}")
+                                val info = text("$prefix$color ${it.item} 単価:${format(it.price)} 個数:${it.lot}")
                                     .hoverEvent(HoverEvent.showText(text("§a§l注文日時:${sdf.format(it.date)}")))
                                 val cancel =
                                     text(" §f§l[X]").clickEvent(ClickEvent.runCommand("/mce ordercancel ${it.orderID}"))
@@ -299,7 +299,7 @@ object Command : CommandExecutor {
 
                     orders.forEach {
                         val color = if (it.buy) "§a§l買" else "§c§l売"
-                        val info = text("$prefix$color 単価:${format(it.price)} 個数:${it.lot}")
+                        val info = text("$prefix$color ${it.item} 単価:${format(it.price)} 個数:${it.lot}")
                             .hoverEvent(HoverEvent.showText(text("§a§l注文日時:${sdf.format(it.date)}")))
                         val cancel =
                             text(" §f§l[X]").clickEvent(ClickEvent.runCommand("/mce ordercancel ${it.orderID}"))

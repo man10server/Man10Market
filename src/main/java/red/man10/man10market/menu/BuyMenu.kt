@@ -32,6 +32,9 @@ class BuyMenu(p: Player, private val item: String) : MenuFramework(p, 9, "§a§l
                 return@getOrderList
             }
 
+            //買える個数の上限(売りの指値の残りの合計)
+            val available = sells.sumOf { o -> o.lot }
+
             tradeLot.forEach {
 
                 val button = Button(data!!.item!!.type)
@@ -39,8 +42,17 @@ class BuyMenu(p: Player, private val item: String) : MenuFramework(p, 9, "§a§l
                     button.cmd(data.item!!.itemMeta.customModelData)
                 }
 
-                button.title("§e§l${it}個買う (予想必要金額${Util.format(getRequirePrice(it, sells))}円)")
-                button.lore(mutableListOf("§cシフト左クリックで買うことができます"))
+                //売りの指値の残りより多い個数は、残りの分しか買えない。ボタンの金額も、その分だけになる
+                if (it <= available) {
+                    button.title("§e§l${it}個買う (予想必要金額${Util.format(getRequirePrice(it, sells))}円)")
+                    button.lore(mutableListOf("§cシフト左クリックで買うことができます"))
+                } else {
+                    button.title("§e§l${it}個買う §c§l(残り売注文:${available}個)")
+                    button.lore(mutableListOf(
+                        "§c${available}個だけ購入されます(予想必要金額${Util.format(getRequirePrice(it, sells))}円)",
+                        "§cシフト左クリックで買うことができます"
+                    ))
+                }
 
                 val icon = button.icon()
                 icon.amount = it
@@ -48,6 +60,9 @@ class BuyMenu(p: Player, private val item: String) : MenuFramework(p, 9, "§a§l
                 button.setClickAction { e ->
                     if (e.isLeftClick && e.isShiftClick){
                         Market.sendMarketBuy(p.uniqueId, item, it, true)
+                    } else {
+                        //押し間違いを防ぐためにシフトを求めているが、無反応だと壊れているように見える
+                        Util.msg(p, "§e§lシフトを押しながら左クリックすると購入できます")
                     }
                 }
 

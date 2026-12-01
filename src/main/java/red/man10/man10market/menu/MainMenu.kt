@@ -65,7 +65,7 @@ class MainMenu(p: Player, private val page: Int) : MenuFramework(p, 54, "§6§lM
                 }
 
                 if (e.isRightClick) {
-                    SellMenu(p).open()
+                    SellItemMenu(p, item).open()
                     return@setClickAction
                 }
             }
