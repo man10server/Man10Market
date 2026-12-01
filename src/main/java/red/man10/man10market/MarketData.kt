@@ -1,12 +1,9 @@
 package red.man10.man10market
 
-import net.kyori.adventure.text.Component
-import org.bukkit.Bukkit
 import red.man10.man10itembank.ItemData
 import red.man10.man10market.Man10Market.Companion.db
 import red.man10.man10market.Man10Market.Companion.instance
 import red.man10.man10market.Util.format
-import red.man10.man10market.Util.prefix
 import red.man10.man10market.util.mapRows
 import red.man10.man10market.util.valueOrNull
 import java.io.File
@@ -61,11 +58,11 @@ object MarketData {
         if (price.ask != 0.0){
 
             if (price.price>last.price){
-                Bukkit.broadcast(Component.text( "${prefix}§a${item}: ${format(last.price)}から${format(price.price)}へ値上がりしました"))
+                MarketNotice.broadcast("§a${item}: ${format(last.price)}から${format(price.price)}へ値上がりしました")
             }
 
             if (price.price<last.price){
-                Bukkit.broadcast(Component.text( "${prefix}§c${item}: ${format(last.price)}から${format(price.price)}へ値下がりしました"))
+                MarketNotice.broadcast("§c${item}: ${format(last.price)}から${format(price.price)}へ値下がりしました")
             }
 
         }
@@ -83,7 +80,7 @@ object MarketData {
 
                 highLowPriceCache[item] = HighLow(price.bid, highlow.low)
 
-                Bukkit.broadcast(Component.text("${prefix}§a§lマーケット速報！！${item}:${format(price.bid)}円 過去最高値更新！！！"))
+                MarketNotice.broadcast("§a§lマーケット速報！！${item}:${format(price.bid)}円 過去最高値更新！！！")
             }
 
             //安値更新
@@ -91,7 +88,7 @@ object MarketData {
 
                 highLowPriceCache[item] = HighLow(highlow.high, price.bid)
 
-                Bukkit.broadcast(Component.text("${prefix}§c§lマーケット速報！！${item}:${format(price.bid)}円 過去最安値更新！！！"))
+                MarketNotice.broadcast("§c§lマーケット速報！！${item}:${format(price.bid)}円 過去最安値更新！！！")
             }
         }
     }

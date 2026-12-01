@@ -64,6 +64,7 @@ class Man10Market : JavaPlugin() {
         getCommand("mce")!!.setExecutor(Command)
 
         MappRenderer.setup(this)
+        MarketNotice.setup(this)
         loadMarketConfig()
         MarketData.init()
 
