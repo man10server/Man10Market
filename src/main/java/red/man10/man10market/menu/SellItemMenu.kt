@@ -24,8 +24,7 @@ class SellItemMenu(p: Player, private val item: String) : MenuFramework(p, 9, "�
         val data = ItemBankAPI.getItemData(item)
 
         val boxButton = Button(Material.CHEST)
-        boxButton.title("§c§l手持ちのアイテムをまとめて売る")
-        boxButton.lore(mutableListOf("§fインベントリのアイテムを入れて売るメニューを開きます"))
+        boxButton.title("§c§lインベントリのアイテムを売る")
         boxButton.setClickAction { SellMenu(p).open() }
         setButton(boxButton, 8)
 
@@ -72,25 +71,22 @@ class SellItemMenu(p: Player, private val item: String) : MenuFramework(p, 9, "�
 
                         when {
                             shortOfStock -> {
-                                button.title("§7§l${lot}個売る §c§l(在庫は${stock}個)")
-                                button.lore(mutableListOf(
-                                    "§cアイテムバンクの在庫が足りません",
-                                    "§f手持ちのアイテムは、右端のボタンから売れます"
-                                ))
+                                button.title("§7§l${lot}個売る §c§l(アイテムバンク:${stock}個)")
+                                button.lore(mutableListOf("§cアイテムバンクの在庫が足りません"))
                             }
 
                             //買いの指値の残りより多い個数は、残りの分しか売れない
                             lot > available -> {
-                                button.title("§e§l${lot}個売る §c§l(買い注文は残り${available}個)")
+                                button.title("§e§l${lot}個売る §c§l(残り買注文:${available}個)")
                                 button.lore(mutableListOf(
                                     "§c${available}個だけ売却されます(予想受取金額${Util.format(getExpectedPrice(lot, buys))}円)",
-                                    "§cシフト左クリックで売ることができます"
+                                    "§cシフト左クリックでアイテムバンクから売却"
                                 ))
                             }
 
                             else -> {
                                 button.title("§e§l${lot}個売る (予想受取金額${Util.format(getExpectedPrice(lot, buys))}円)")
-                                button.lore(mutableListOf("§cシフト左クリックで売ることができます"))
+                                button.lore(mutableListOf("§cシフト左クリックでアイテムバンクから売却"))
                             }
                         }
 
