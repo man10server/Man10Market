@@ -227,7 +227,7 @@ class SellMenu(p: Player) : MenuFramework(p, 54, "§c§lアイテムを売る") 
                     "§f$key ${amount}個 §7→ §c見込みを取得できません"
 
                 estimate.sold == 0 ->
-                    "§f$key ${amount}個 §7→ §c買い注文がないため売れません"
+                    "§f$key ${amount}個 §7→ §c買注文無"
 
                 estimate.sold < amount ->
                     "§f$key ${amount}個 §7→ §e${estimate.sold}個売却 §a${format(estimate.proceeds)}円 " +
@@ -262,10 +262,7 @@ class SellMenu(p: Player) : MenuFramework(p, 54, "§c§lアイテムを売る") 
         confirmButton.title("§a§lもう一度クリックして売却する §e§l(見込み ${format(total)}円)")
         confirmButton.lore(lines + listOf(
             "",
-            "§a受け取りの見込み: §e§l${format(total)}円",
-            "§7見込みの金額です。他の人の取引で変わることがあります",
-            "§7売れなかった分は、アイテムバンク(/mib)に保存されます",
-            "§e中身を変えると、見込みを出す所からやり直しになります"
+            "§a受け取りの見込み: §e§l${format(total)}円"
         ))
         showButton(confirmButton)
 
