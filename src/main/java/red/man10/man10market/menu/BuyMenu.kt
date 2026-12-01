@@ -49,7 +49,7 @@ class BuyMenu(p: Player, private val item: String) : MenuFramework(p, 9, "§a§l
                     button.title("§e§l${it}個買う (予想必要金額${Util.format(getRequirePrice(it, sells))}円)")
                     button.lore(mutableListOf("§cシフト左クリックで買うことができます"))
                 } else {
-                    button.title("§e§l${it}個買う §c§l(売り注文は残り${available}個)")
+                    button.title("§e§l${it}個買う §c§l(残り売注文:${available}個)")
                     button.lore(mutableListOf(
                         "§c${available}個だけ購入されます(予想必要金額${Util.format(getRequirePrice(it, sells))}円)",
                         "§cシフト左クリックで買うことができます"
