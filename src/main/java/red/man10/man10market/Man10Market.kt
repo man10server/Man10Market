@@ -28,6 +28,7 @@ class Man10Market : JavaPlugin() {
         server.pluginManager.registerEvents(BankFailures, this)
 
         MappRenderer.setup(this)
+        MarketNotice.setup(this)
         PriceMap.loadFont(this)
 
         //銘柄の一覧はサービスから届く。届いた時点で、価格マップの登録と価格変動の通知が始まる

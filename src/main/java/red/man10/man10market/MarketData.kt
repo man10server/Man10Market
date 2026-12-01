@@ -1,6 +1,5 @@
 package red.man10.man10market
 
-import net.kyori.adventure.text.Component
 import org.bukkit.Bukkit
 import red.man10.man10itembank.ItemData
 import red.man10.man10itembank.Man10ItemBank
@@ -9,7 +8,6 @@ import red.man10.man10itembank.service.SnapshotPriceResponse
 import red.man10.man10itembank.service.SnapshotResponse
 import red.man10.man10market.Man10Market.Companion.instance
 import red.man10.man10market.Util.format
-import red.man10.man10market.Util.prefix
 import red.man10.man10market.map.PriceMap
 import java.util.*
 import java.util.concurrent.ConcurrentHashMap
@@ -62,11 +60,11 @@ object MarketData {
         if (price.ask != 0.0){
 
             if (price.price>last.price){
-                Bukkit.broadcast(Component.text( "${prefix}§a${item}: ${format(last.price)}から${format(price.price)}へ値上がりしました"))
+                MarketNotice.broadcast("§a${item}: ${format(last.price)}から${format(price.price)}へ値上がりしました")
             }
 
             if (price.price<last.price){
-                Bukkit.broadcast(Component.text( "${prefix}§c${item}: ${format(last.price)}から${format(price.price)}へ値下がりしました"))
+                MarketNotice.broadcast("§c${item}: ${format(last.price)}から${format(price.price)}へ値下がりしました")
             }
 
         }
@@ -74,12 +72,12 @@ object MarketData {
         //高値更新
         //取引の履歴がまだ無い銘柄(最高値が0)に最初の買い指値が入っただけでは、更新として扱わない
         if (last.high > 0 && last.high < price.high) {
-            Bukkit.broadcast(Component.text("${prefix}§a§lマーケット速報！！${item}:${format(price.high)}円 過去最高値更新！！！"))
+            MarketNotice.broadcast("§a§lマーケット速報！！${item}:${format(price.high)}円 過去最高値更新！！！")
         }
 
         //安値更新
         if (last.low > price.low) {
-            Bukkit.broadcast(Component.text("${prefix}§c§lマーケット速報！！${item}:${format(price.low)}円 過去最安値更新！！！"))
+            MarketNotice.broadcast("§c§lマーケット速報！！${item}:${format(price.low)}円 過去最安値更新！！！")
         }
     }
 

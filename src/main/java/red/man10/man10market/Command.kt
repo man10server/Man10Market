@@ -165,6 +165,33 @@ object Command : CommandExecutor {
                 return true
             }
 
+            "notify" -> { //mce notify <on/off>
+
+                if (sender !is Player) return false
+                if (!sender.hasPermission(USER)) return false
+
+                when (args.getOrNull(1)) {
+
+                    "on" -> {
+                        MarketNotice.setEnabled(sender, true)
+                        msg(sender, "§a§l価格の全体通知を受け取ります")
+                    }
+
+                    "off" -> {
+                        MarketNotice.setEnabled(sender, false)
+                        msg(sender, "§e§l価格の全体通知を受け取りません§f(/mce notify on で戻せます)")
+                    }
+
+                    else -> {
+                        val state = if (MarketNotice.isEnabled(sender)) "§a受け取る" else "§e受け取らない"
+                        msg(sender, "§f価格の全体通知: §l$state")
+                        msg(sender, "§c§l/mce notify <on/off>")
+                    }
+                }
+
+                return true
+            }
+
             "allprice"->{
 
                 if (!sender.hasPermission(USER)) return false
