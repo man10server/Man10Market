@@ -36,8 +36,11 @@ public class PriceMap {
         p.getInventory().addItem(map);
     }
 
+    /**
+     * 全ての銘柄の価格マップを登録する。
+     * 銘柄の一覧はサービスから届くので、起動時ではなく、一覧が届いた時と変わった時に呼ばれる。
+     */
     public static void registerPriceMap() {
-        loadFont(Man10Market.instance);
 
         Bukkit.getLogger().info("Priceマップ登録");
 
@@ -166,7 +169,7 @@ public class PriceMap {
 
     }
 
-    private static void loadFont(Man10Market plugin) {
+    public static void loadFont(Man10Market plugin) {
         plugin.getLogger().info("フォントファイルの読み込み");
         try {
             File fontFile = new File(plugin.getDataFolder(),"font.ttf");

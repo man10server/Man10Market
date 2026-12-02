@@ -10,6 +10,7 @@ import red.man10.man10itembank.ItemData
 import red.man10.man10itembank.menu.MenuFramework
 import red.man10.man10market.Man10Market.Companion.instance
 import red.man10.man10market.Market
+import red.man10.man10market.OrderBookResponse
 import red.man10.man10market.Util.format
 import red.man10.man10market.Util.msg
 import java.util.concurrent.ConcurrentHashMap
@@ -36,7 +37,7 @@ class SellMenu(p: Player) : MenuFramework(p, 54, "§c§lアイテムを売る") 
     //見込みを取得している間に中身が変わったり、メニューが閉じられたりした場合に、古い結果を捨てるための番号
     private var previewSerial = 0
 
-    /** 銘柄1つの売却の見込み。ordersがnullの場合(取得できなかった)は [known] がfalse */
+    /** 銘柄1つの売却の見込み。板を取得できなかった場合は [known] がfalse */
     private class Estimate(val known: Boolean, val sold: Int, val proceeds: Double)
 
     override fun init() {
@@ -167,11 +168,11 @@ class SellMenu(p: Player) : MenuFramework(p, 54, "§c§lアイテムを売る") 
 
         contents.forEach { (key, amount) ->
 
-            Market.getOrderList(key) { orders ->
+            Market.getOrderBook(key) { book ->
 
-                estimates[key] = estimate(amount, orders)
+                estimates[key] = estimate(amount, book)
 
-                if (waiting.decrementAndGet() > 0) return@getOrderList
+                if (waiting.decrementAndGet() > 0) return@getOrderBook
 
                 Bukkit.getScheduler().runTask(instance, Runnable {
                     //取得している間に中身が変わった・閉じられた場合は、古い結果なので捨てる
@@ -184,24 +185,26 @@ class SellMenu(p: Player) : MenuFramework(p, 54, "§c§lアイテムを売る") 
     }
 
     //買いの指値に、高い順に売っていった場合の見込み
-    private fun estimate(amount: Int, orders: List<Market.OrderData>?): Estimate {
+    private fun estimate(amount: Int, book: OrderBookResponse?): Estimate {
 
-        if (orders == null) return Estimate(false, 0, 0.0)
+        //取得できなかった場合(取引所に接続できないなど)
+        if (book == null) return Estimate(false, 0, 0.0)
 
-        var rest = amount
+        var rest = amount.toLong()
         var proceeds = 0.0
 
-        for (order in orders.filter { it.buy }.sortedByDescending { it.price }) {
+        //買いの指値は、高い順(約定していく順)に並んでいる
+        for (level in book.buy.orEmpty()) {
 
             if (rest <= 0) break
 
-            val trade = minOf(rest, order.lot)
+            val trade = minOf(rest, level.lot)
 
-            proceeds += trade * order.price
+            proceeds += trade * level.price
             rest -= trade
         }
 
-        return Estimate(true, amount - rest, proceeds)
+        return Estimate(true, (amount - rest).toInt(), proceeds)
     }
 
     /** メインスレッドで実行する */

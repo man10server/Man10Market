@@ -7,6 +7,7 @@ import red.man10.man10itembank.ItemBankAPI
 import red.man10.man10itembank.menu.MenuFramework
 import red.man10.man10market.Man10Market
 import red.man10.man10market.Market
+import red.man10.man10market.OrderBookLevelResponse
 import red.man10.man10market.Util
 
 /**
@@ -28,16 +29,16 @@ class SellItemMenu(p: Player, private val item: String) : MenuFramework(p, 9, "�
         boxButton.setClickAction { SellMenu(p).open() }
         setButton(boxButton, 8)
 
-        Market.getOrderList(item) { order ->
+        Market.getOrderBook(item) { book ->
 
-            //高い買い指値から順に約定する
-            val buys = order?.filter { o -> o.buy }?.sortedByDescending { o -> o.price }
+            //買いの指値は、高い順(約定していく順)に並んでいる
+            val buys = book?.buy
             val template = data?.item
 
             if (buys.isNullOrEmpty() || template == null) {
                 Util.msg(p, "§c§l現在このアイテムの買い注文がありません")
                 Bukkit.getScheduler().runTask(Man10Market.instance, Runnable { p.closeInventory() })
-                return@getOrderList
+                return@getOrderBook
             }
 
             //売れる個数の上限(買いの指値の残りの合計)
@@ -113,19 +114,19 @@ class SellItemMenu(p: Player, private val item: String) : MenuFramework(p, 9, "�
     }
 
     //買いの指値に高い順に売っていった場合の合計額
-    private fun getExpectedPrice(lot: Int, buys: List<Market.OrderData>): Double {
+    private fun getExpectedPrice(lot: Int, buys: List<OrderBookLevelResponse>): Double {
         //残り個数
-        var remainAmount = lot
+        var remainAmount = lot.toLong()
         var expectedPrice = 0.0
 
-        for (order in buys) {
+        for (level in buys) {
 
             if (remainAmount <= 0)
                 return expectedPrice
 
-            val trade = if (order.lot > remainAmount) remainAmount else order.lot
+            val trade = if (level.lot > remainAmount) remainAmount else level.lot
 
-            expectedPrice += trade * order.price
+            expectedPrice += trade * level.price
             remainAmount -= trade
 
         }
