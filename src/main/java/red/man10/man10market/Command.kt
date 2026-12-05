@@ -66,6 +66,7 @@ object Command : CommandExecutor {
                 //OPヘルプ
                 if (args.size == 1) {
 
+                    sender.sendMessage("§l/mce op status : 取引所の状態(接続、銀行、市場の開閉、入金の失敗)")
                     sender.sendMessage("§l/mce op on : Open market to public.")
                     sender.sendMessage("§l/mce op off : Close market to public.")
                     sender.sendMessage("§l/mce op showorder <uuid> : Show orders you select.")
@@ -115,6 +116,8 @@ object Command : CommandExecutor {
 
                         return true
                     }
+
+                    "status" -> StatusReport.show(sender)
 
                     "bankfailures" -> BankFailures.showAll(sender)
 

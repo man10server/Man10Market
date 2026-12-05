@@ -130,6 +130,12 @@ data class EstateResponse(val uuid: String, val estate: Double)
 
 data class MarketStateResponse(val marketOpen: Boolean)
 
+/**
+ * サービスの稼働確認(GET /api/Health)。サービスが動いていれば常に 200 で返り、
+ * データベースや銀行に繋がらない場合は、database / bank が false になる。
+ */
+data class HealthResponse(val service: String?, val uptimeSeconds: Long, val database: Boolean, val bank: Boolean)
+
 data class BankFailureListResponse(val failures: List<BankFailureDetailResponse>?)
 
 /** 未解決の入金失敗。totalPrice が、入金されていない金額 */
