@@ -38,11 +38,14 @@ object StatusReport {
 
         healthLines().forEach { line(it) }
 
+        // 取得できなくなっている間は、最後に取得できた値をそのまま持っている
+        val stale = if (client.isAvailable) "" else " §7(最後に取得できた値)"
+
         line(
             when {
                 !ItemData.isMarketStateKnown -> "§f市場: §7不明 (サービスから取得できていません)"
-                ItemData.isMarketOpen -> "§f市場: §a開場中"
-                else -> "§f市場: §c閉場中"
+                ItemData.isMarketOpen -> "§f市場: §a開場中$stale"
+                else -> "§f市場: §c閉場中$stale"
             }
         )
 
