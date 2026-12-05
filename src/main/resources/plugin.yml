@@ -1,8 +1,11 @@
 name: Man10Market
-version: '2.1.3'
+version: '2.1.4'
 main: red.man10.man10market.Man10Market
 api-version: 1.19
+# Kotlin のランタイムは、この jar に入れず、Man10CommonLibs が同梱しているものを使う(Man10ItemBank と同じもの)。
+# 依存に書かないと、他のプラグインの読み込み順によっては、Kotlin が見つからずに起動に失敗する
 depend:
+  - Man10CommonLibs
   - Man10ItemBank
 commands:
   mce:

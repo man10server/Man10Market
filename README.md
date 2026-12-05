@@ -86,7 +86,7 @@ Man10サーバー用の総合的な取引所プラグインです。プレイヤ
 
 ## 依存プラグイン
 
-- Man10CommonLibs（必須）
+- Man10CommonLibs（必須。Kotlin 2.1 系を同梱した版。Kotlin のランタイムは、この jar には入れず、Man10CommonLibs のものを使う）
 - Man10ItemBank（必須。Man10MarketService に対応した版）
 
 ## 開発者
