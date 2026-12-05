@@ -72,7 +72,8 @@ object Command : CommandExecutor {
                     sender.sendMessage("§l/mce op showorder <uuid> : Show orders you select.")
                     sender.sendMessage("§l/mce op map <銘柄名> : Get price map.")
                     sender.sendMessage("§l/mce op bankfailures : Show payouts that failed to reach the bank.")
-                    sender.sendMessage("§l/mce op resolve <取引番号> : Mark a failed payout as handled.")
+                    sender.sendMessage("§l/mce op repay <取引番号|all> [confirm] : 入金に失敗した代金を払い直す")
+                    sender.sendMessage("§l/mce op resolve <取引番号> : サービスの外で入金した入金失敗を、対応済みにする")
 
                     return true
                 }
@@ -120,6 +121,25 @@ object Command : CommandExecutor {
                     "status" -> StatusReport.show(sender)
 
                     "bankfailures" -> BankFailures.showAll(sender)
+
+                    "repay" -> {
+
+                        val target = args.getOrNull(2)
+
+                        if (target == "all") {
+                            BankFailures.repayAll(sender)
+                            return true
+                        }
+
+                        val executionId = target?.toIntOrNull()
+
+                        if (executionId == null || args.size > 4 || (args.size == 4 && args[3] != "confirm")) {
+                            sender.sendMessage("§l/mce op repay <取引番号|all> [confirm]")
+                            return true
+                        }
+
+                        BankFailures.repay(sender, executionId, force = args.size == 4)
+                    }
 
                     "resolve" -> {
 
