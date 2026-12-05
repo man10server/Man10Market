@@ -509,13 +509,14 @@ object Market {
 
     /**
      * 取引は成立したが、代金や返金を銀行に入金できなかった場合に、その内容を伝える。
-     * 自動では再入金されないので、運営に連絡してもらう。
+     * サービスが自動で払い直すので、届かなかった場合だけ運営に連絡してもらう。
      */
     private fun showBankFailures(requester: CommandSender, failures: List<BankFailureResponse>?) {
 
         failures.orEmpty().forEach {
             requester.sendMessage(
-                "$prefix§c§l${format(it.amount)}円を銀行に入金できませんでした。運営に連絡してください(取引番号:${it.executionId})"
+                "$prefix§c§l${format(it.amount)}円を銀行に入金できませんでした。§c自動で払い直します" +
+                        "(数時間たっても届かない場合は、運営に連絡してください。取引番号:${it.executionId})"
             )
             instance.logger.severe(
                 "銀行への入金に失敗しました executionId=${it.executionId} uuid=${it.uuid} " +

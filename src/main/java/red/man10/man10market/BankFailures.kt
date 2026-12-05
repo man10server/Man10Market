@@ -15,7 +15,10 @@ import red.man10.man10market.Util.prefix
  *
  * 取引した本人には、その場で結果と一緒に表示される。
  * 指値を出していた側は、約定した時にオンラインとは限らないので、ログインした時に表示する。
- * サービスは自動では再入金しない。運営が銀行側で入金してから「対応済み」にするまで、ログインのたびに表示される。
+ *
+ * サービスが、元の入金と同じ照会番号で、定期的に自動で払い直す(失敗から 6 日以内。Man10MarketService 0.1.2 以降)。
+ * 運営は /mce op repay で、すぐに払い直すこともできる。同じ照会番号で送るので、二重払いにはならない。
+ * 運営がサービスの外(/bankop give など)で入金した場合だけ、/mce op resolve で対応済みにする。
  */
 object BankFailures : Listener {
 
@@ -36,7 +39,12 @@ object BankFailures : Listener {
 
             if (failures.isEmpty()) return@execute
 
-            msg(p, "§c§l銀行に入金できていない取引があります。運営に連絡してください")
+            if (failures.all { it.autoRepay }) {
+                msg(p, "§c§l銀行に入金できていない取引があります。§c自動で払い直しています")
+                msg(p, "§c数時間たっても届かない場合は、運営に連絡してください")
+            } else {
+                msg(p, "§c§l銀行に入金できていない取引があります。運営に連絡してください")
+            }
             failures.forEach { msg(p, "§c${describe(it)}") }
         }
     }
@@ -62,9 +70,16 @@ object BankFailures : Listener {
 
             requester.sendMessage("§l未解決の入金失敗: ${failures.size}件")
             failures.forEach {
-                requester.sendMessage("§e${it.player ?: it.uuid} ${describe(it)} 照会番号:${it.bankRequestId ?: "なし"}")
+                val state = if (it.autoRepay) "§a(自動で払い直し中)" else "§c(要確認)"
+                requester.sendMessage("§e${it.player ?: it.uuid} ${describe(it)} 照会番号:${it.bankRequestId ?: "なし"} $state")
             }
-            requester.sendMessage("§l銀行側で入金した後、/mce op resolve <取引番号> で対応済みにしてください")
+            if (failures.any { it.autoRepay }) {
+                requester.sendMessage("§l・自動で払い直し中のものは、数分ごとに同じ照会番号で払い直しています。すぐに払う時は /mce op repay <取引番号> または all")
+            }
+            if (failures.any { !it.autoRepay }) {
+                requester.sendMessage("§l・要確認のものは、失敗から6日以上たっています。銀行の入出金ログで届いていないことを確かめてから、/mce op repay <取引番号> confirm で払い直してください")
+            }
+            requester.sendMessage("§l・サービスの外(/bankop give など)で入金した時だけ: /mce op resolve <取引番号>")
         }
     }
 
@@ -85,7 +100,67 @@ object BankFailures : Listener {
                 return@post
             }
 
-            requester.sendMessage("§l取引番号${executionId}を対応済みにしました")
+            requester.sendMessage("§l取引番号${executionId}を対応済みにしました(サービスは入金していません)")
+        }
+    }
+
+    /**
+     * 入金失敗を払い直す(運営用)。元の入金と同じ照会番号で送るので、二重払いにはならない。
+     *
+     * @param force 失敗から 6 日以上たっていても払い直すか。銀行が照会番号を覚えていないので、
+     * 運営が銀行の入出金ログで、元の入金が届いていないことを確かめてから指定する
+     */
+    fun repay(requester: CommandSender, executionId: Int, force: Boolean) {
+
+        sender.post(
+            "入金失敗の払い直し executionId=$executionId force=$force",
+            "/api/Executions/$executionId/repay${if (force) "?force=true" else ""}",
+            emptyMap<String, String>(), BankFailureRepaidResponse::class.java
+        ) { result ->
+
+            if (result is ApiResult.Rejected && result.code == "RepayExpired") {
+                requester.sendMessage("§c§l取引番号${executionId}は、入金に失敗してから6日以上たっています")
+                requester.sendMessage("§c銀行が照会番号を覚えていないので、元の入金が届いていた場合に二重払いになります")
+                requester.sendMessage("§c銀行の入出金ログで届いていないことを確かめてから、/mce op repay $executionId confirm で払い直してください")
+                return@post
+            }
+
+            if (result !is ApiResult.Success) {
+                requester.sendMessage(prefix + Market.errorText(result))
+                return@post
+            }
+
+            val repaid = result.value
+            requester.sendMessage(
+                "§l${repaid.player ?: repaid.uuid}に${format(repaid.amount)}円を払い直しました" +
+                        "(取引番号:${repaid.executionIds.orEmpty().joinToString(",")})"
+            )
+        }
+    }
+
+    /** 失敗から 6 日以内の入金失敗を、全て払い直す(運営用)。サービスも数分ごとに同じことを行う */
+    fun repayAll(requester: CommandSender) {
+
+        sender.post(
+            "入金失敗の一括払い直し", "/api/Executions/bank-failures/repay",
+            emptyMap<String, String>(), BankFailureRepayAllResponse::class.java
+        ) { result ->
+
+            if (result !is ApiResult.Success) {
+                requester.sendMessage(prefix + Market.errorText(result))
+                return@post
+            }
+
+            val summary = result.value
+            requester.sendMessage("§l払い直しました: ${summary.repaid}件(${format(summary.repaidAmount)}円)")
+
+            if (summary.failed > 0) {
+                requester.sendMessage("§c払い直せなかった: ${summary.failed}件(銀行に断られたか、接続できません。/mce op status で確認)")
+            }
+
+            if (summary.expired > 0) {
+                requester.sendMessage("§c失敗から6日以上たっていて対象外: ${summary.expired}件(/mce op bankfailures で確認)")
+            }
         }
     }
 

@@ -138,7 +138,10 @@ data class HealthResponse(val service: String?, val uptimeSeconds: Long, val dat
 
 data class BankFailureListResponse(val failures: List<BankFailureDetailResponse>?)
 
-/** 未解決の入金失敗。totalPrice が、入金されていない金額 */
+/**
+ * 未解決の入金失敗。totalPrice が、入金されていない金額。
+ * autoRepay が true なら、サービスが自動で払い直す(失敗から 6 日以内。Man10MarketService 0.1.2 以降)。
+ */
 data class BankFailureDetailResponse(
     val executionId: Int,
     val uuid: String,
@@ -149,6 +152,26 @@ data class BankFailureDetailResponse(
     val exeType: String?,
     val bankRequestId: String?,
     val datetime: String?,
+    val autoRepay: Boolean,
 )
 
 data class BankFailureResolvedResponse(val executionId: Int, val bankStatus: String?)
+
+/** 入金失敗を払い直した結果。同じ照会番号の行(1 回の入金にまとまっていた行)を、まとめて払い直す */
+data class BankFailureRepaidResponse(
+    val bankRequestId: String?,
+    val uuid: String,
+    val player: String?,
+    val amount: Double,
+    val executionIds: List<Int>?,
+    val bankStatus: String?,
+)
+
+/**
+ * 入金失敗をまとめて払い直した結果。
+ *
+ * @param repaid 払い直した入金の数
+ * @param failed 銀行に断られた、または接続できずに払い直せなかった数(未解決のまま残る)
+ * @param expired 失敗してから日数がたっているため、払い直さなかった数
+ */
+data class BankFailureRepayAllResponse(val repaid: Int, val repaidAmount: Double, val failed: Int, val expired: Int)
