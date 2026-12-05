@@ -73,11 +73,11 @@ object BankFailures : Listener {
                 val state = if (it.autoRepay) "§a(自動で払い直し中)" else "§c(要確認)"
                 requester.sendMessage("§e${it.player ?: it.uuid} ${describe(it)} 照会番号:${it.bankRequestId ?: "なし"} $state")
             }
-            requester.sendMessage("§l自動で払い直し中のものは、数分ごとに同じ照会番号で払い直しています")
-            requester.sendMessage("§l・すぐに払い直す: /mce op repay <取引番号> または /mce op repay all")
+            if (failures.any { it.autoRepay }) {
+                requester.sendMessage("§l・自動で払い直し中のものは、数分ごとに同じ照会番号で払い直しています。すぐに払う時は /mce op repay <取引番号> または all")
+            }
             if (failures.any { !it.autoRepay }) {
-                requester.sendMessage("§l・要確認のものは、失敗から6日以上たっています。銀行の入出金ログで届いていないことを")
-                requester.sendMessage("§l  確かめてから、/mce op repay <取引番号> confirm で払い直してください")
+                requester.sendMessage("§l・要確認のものは、失敗から6日以上たっています。銀行の入出金ログで届いていないことを確かめてから、/mce op repay <取引番号> confirm で払い直してください")
             }
             requester.sendMessage("§l・サービスの外(/bankop give など)で入金した時だけ: /mce op resolve <取引番号>")
         }
