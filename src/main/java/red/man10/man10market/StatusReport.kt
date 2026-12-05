@@ -64,10 +64,11 @@ object StatusReport {
         return when (result) {
             is ApiResult.Success -> {
                 val health = result.value
-                listOf(
+                listOfNotNull(
                     "§fサービス: §a応答あり §7(${elapsedMs}ms)",
-                    "§fデータベース: ${okText(health.database)} §f銀行: ${okText(health.bank)}" +
+                    "§fデータベース: ${okText(health.database)} §f銀行: ${bankText(health)}" +
                             if (health.bank) "" else " §7(お金が動く注文は断られます)",
+                    bankHint(health),
                 )
             }
 
@@ -93,4 +94,20 @@ object StatusReport {
     }
 
     private fun okText(ok: Boolean): String = if (ok) "§a接続" else "§c接続できません"
+
+    /** 銀行の状態。サービスが bankStatus を返さない版(0.1.2 まで)なら、bank だけで表す */
+    private fun bankText(health: HealthResponse): String = when (health.bankStatus) {
+        null, "Ok", "Unavailable" -> okText(health.bank)
+        "Unauthorized" -> "§c認証できません"
+        "Forbidden" -> "§c権限が足りません"
+        else -> "§c想定外の応答"
+    }
+
+    /** 銀行に届くのに使えない時に、運営が確かめること */
+    private fun bankHint(health: HealthResponse): String? = when (health.bankStatus) {
+        null, "Ok", "Unavailable" -> null
+        "Unauthorized" -> "§7銀行が、サービスの API キーを受け付けていません。サービスの Bank__ApiKey と、銀行に登録したキーを確かめてください"
+        "Forbidden" -> "§7サービスの API キーに、銀行の admin スコープがありません"
+        else -> "§7銀行が想定していない応答を返しました(${health.bankStatus})。サービスのログを確かめてください"
+    }
 }
