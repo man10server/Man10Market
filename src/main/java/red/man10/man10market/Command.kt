@@ -7,6 +7,7 @@ import net.kyori.adventure.text.event.HoverEvent
 import org.bukkit.command.Command
 import org.bukkit.command.CommandExecutor
 import org.bukkit.command.CommandSender
+import org.bukkit.command.TabCompleter
 import org.bukkit.entity.Player
 import red.man10.man10itembank.ItemData
 import red.man10.man10itembank.service.MarketServiceClient
@@ -20,7 +21,7 @@ import red.man10.man10market.menu.SellMenu
 import java.time.format.DateTimeFormatter
 import java.util.*
 
-object Command : CommandExecutor {
+object Command : CommandExecutor, TabCompleter {
 
     const val OP = "market.op"
     const val USER = "market.user"
@@ -28,6 +29,17 @@ object Command : CommandExecutor {
 
     private const val UNAVAILABLE = "§c§l${MarketServiceClient.UNAVAILABLE_MESSAGE}"
 
+    private val USER_COMMANDS = listOf(
+        "price", "allprice", "smallboard", "marketbuy", "marketsell", "orderbuy", "ordersell", "ordercancel",
+        "showorder", "notify", "sellmenu", "buymenu",
+    )
+
+    /** 2つ目の引数が銘柄名のコマンド */
+    private val ITEM_COMMANDS = setOf("price", "smallboard", "marketbuy", "marketsell", "orderbuy", "ordersell", "buymenu")
+
+    private val OP_COMMANDS = listOf(
+        "status", "on", "off", "showorder", "orderrank", "ordertotal", "map", "bankfailures", "repay", "resolve",
+    )
 
     override fun onCommand(sender: CommandSender, command: Command, label: String, args: Array<out String>): Boolean {
 
@@ -434,6 +446,37 @@ object Command : CommandExecutor {
         }
 
         return false
+    }
+
+    /**
+     * TAB 補完。一般のコマンドは market.user を、op とその下のコマンドは market.op を持つ人にだけ出す。
+     * 候補を出すのは、決まった値のある引数(銘柄名、on/off など)だけで、個数や単価のような自由な値には出さない
+     */
+    override fun onTabComplete(sender: CommandSender, command: Command, label: String, args: Array<out String>): List<String> {
+
+        val isOp = sender.hasPermission(OP)
+        val isUser = sender.hasPermission(USER)
+
+        val candidates = when {
+            args.size == 1 -> (if (isUser) USER_COMMANDS else emptyList()) + (if (isOp) listOf("op") else emptyList())
+            args[0] == "op" -> if (isOp) opCandidates(args) else emptyList()
+            !isUser -> emptyList()
+            args.size == 2 && args[0] in ITEM_COMMANDS -> Market.getItemIndex()
+            args.size == 2 && args[0] == "notify" -> listOf("on", "off")
+            else -> emptyList()
+        }
+
+        return candidates.filter { it.startsWith(args.last()) }
+    }
+
+    private fun opCandidates(args: Array<out String>): List<String> = when {
+        args.size == 2 -> OP_COMMANDS
+        args.size == 3 && args[1] == "map" -> Market.getItemIndex()
+        args.size == 3 && args[1] == "repay" -> listOf("all")
+        //all は、まとめて払い直すので confirm を取らない
+        args.size == 4 && args[1] == "repay" && args[2] != "all" -> listOf("confirm")
+        args.size == 4 && args[1] == "showorder" -> listOf("readonly")
+        else -> emptyList()
     }
 
     /**
