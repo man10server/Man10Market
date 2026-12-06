@@ -1,5 +1,6 @@
 package red.man10.man10market
 
+import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.Component.text
 import net.kyori.adventure.text.event.ClickEvent
 import net.kyori.adventure.text.event.HoverEvent
@@ -69,7 +70,9 @@ object Command : CommandExecutor {
                     sender.sendMessage("§l/mce op status : 取引所の状態(接続、銀行、市場の開閉、入金の失敗)")
                     sender.sendMessage("§l/mce op on : Open market to public.")
                     sender.sendMessage("§l/mce op off : Close market to public.")
-                    sender.sendMessage("§l/mce op showorder <uuid> : Show orders you select.")
+                    sender.sendMessage("§l/mce op showorder <uuid> [readonly] : Show orders you select.(readonly: 取り消しの[X]を出さない)")
+                    sender.sendMessage("§l/mce op orderrank [ページ] : 指値買いの額(預かっているお金)の多いプレイヤー")
+                    sender.sendMessage("§l/mce op ordertotal : サーバー全体の指値の合計と、銘柄ごとの内訳")
                     sender.sendMessage("§l/mce op map <銘柄名> : Get price map.")
                     sender.sendMessage("§l/mce op bankfailures : Show payouts that failed to reach the bank.")
                     sender.sendMessage("§l/mce op repay <取引番号|all> [confirm] : 入金に失敗した代金を払い直す")
@@ -87,8 +90,9 @@ object Command : CommandExecutor {
 
                     "showorder" -> {
 
-                        if (args.size != 3) {
-                            sender.sendMessage("§l/mce op showorder <uuid>")
+                        //readonly は、集計の一覧(orderrank)から開いた時に付く。見ている時に、押し間違えて取り消さないようにする
+                        if (args.size !in 3..4 || (args.size == 4 && args[3] != "readonly")) {
+                            sender.sendMessage("§l/mce op showorder <uuid> [readonly]")
                             return true
                         }
 
@@ -99,6 +103,8 @@ object Command : CommandExecutor {
                             return true
                         }
 
+                        val cancelable = args.size == 3
+
                         Market.getUserOrderList(uuid) { orders ->
 
                             if (orders == null) {
@@ -106,7 +112,7 @@ object Command : CommandExecutor {
                                 return@getUserOrderList
                             }
 
-                            orders.forEach { sender.sendMessage(orderLine(it, withItem = true)) }
+                            orders.forEach { sender.sendMessage(orderLine(it, withItem = true, cancelable = cancelable)) }
 
                             val totalBuy = orders.filter { it.buy }.sumOf { it.price * it.lot }
                             val totalSell = orders.filter { it.sell }.sumOf { it.price * it.lot }
@@ -117,6 +123,10 @@ object Command : CommandExecutor {
 
                         return true
                     }
+
+                    "orderrank" -> OrderAudit.showRanking(sender, args.getOrNull(2)?.toIntOrNull() ?: 1)
+
+                    "ordertotal" -> OrderAudit.showTotal(sender)
 
                     "status" -> StatusReport.show(sender)
 
@@ -430,13 +440,18 @@ object Command : CommandExecutor {
      * 指値注文1件の表示。[X]を押すと取り消す。
      *
      * @param withItem 銘柄名を出すか。複数の銘柄の注文を並べる一覧では出す
+     * @param cancelable [X]を出すか
      */
-    private fun orderLine(order: Market.OrderData, withItem: Boolean) = text(
-        "$prefix${if (order.buy) "§a§l買" else "§c§l売"} ${if (withItem) "${order.item} " else ""}" +
-                "単価:${format(order.price)} 個数:${order.lot}"
-    )
-        .hoverEvent(HoverEvent.showText(text("§a§l注文日時:${order.date?.format(dateFormat) ?: "不明"}")))
-        .append(text(" §f§l[X]").clickEvent(ClickEvent.runCommand("/mce ordercancel ${order.orderID}")))
+    private fun orderLine(order: Market.OrderData, withItem: Boolean, cancelable: Boolean = true): Component {
+
+        val line = text(
+            "$prefix${if (order.buy) "§a§l買" else "§c§l売"} ${if (withItem) "${order.item} " else ""}" +
+                    "単価:${format(order.price)} 個数:${order.lot}"
+        )
+            .hoverEvent(HoverEvent.showText(text("§a§l注文日時:${order.date?.format(dateFormat) ?: "不明"}")))
+
+        return if (cancelable) line.append(text(" §f§l[X]").clickEvent(ClickEvent.runCommand("/mce ordercancel ${order.orderID}"))) else line
+    }
 
     private fun showSmallOrderBook(sender: CommandSender, item: String) {
 
