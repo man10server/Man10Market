@@ -113,6 +113,44 @@ data class OrderResponse(
     val entryDate: String?,
 )
 
+/** 指値を出している全てのプレイヤーの、件数と額(運営用)。指値買いの額の多い順。Man10MarketService 0.1.6 以降 */
+data class PlayerOrderTotalsListResponse(val players: List<PlayerOrderTotalsResponse>?)
+
+/**
+ * 1人のプレイヤーが出している指値の、件数と額(単価 × 残りの個数の合計)。
+ * buyAmount は、注文を出した時に銀行から引き落として、サービスが預かっているお金。
+ * sellAmount は、預かっているアイテムを注文の値段で数えた額で、お金ではない。
+ * player は、その人の最も新しい指値に記録された名前
+ */
+data class PlayerOrderTotalsResponse(
+    val uuid: String,
+    val player: String?,
+    val buyOrders: Long,
+    val buyAmount: Double,
+    val sellOrders: Long,
+    val sellAmount: Double,
+)
+
+/** サーバー全体に出ている指値の合計と、銘柄ごとの内訳(指値買いの額の多い順)。Man10MarketService 0.1.6 以降 */
+data class OrderSummaryResponse(
+    val buy: OrderSideSummaryResponse,
+    val sell: OrderSideSummaryResponse,
+    val items: List<ItemOrderSummaryResponse>?,
+)
+
+/** 片側(買いか売り)に出ている指値全体。lots は残りの個数の合計 */
+data class OrderSideSummaryResponse(val orders: Long, val players: Long, val lots: Long, val amount: Double)
+
+data class ItemOrderSummaryResponse(
+    val itemKey: String,
+    val buyOrders: Long,
+    val buyLots: Long,
+    val buyAmount: Double,
+    val sellOrders: Long,
+    val sellLots: Long,
+    val sellAmount: Double,
+)
+
 /** 板。同じ価格の指値をまとめてある。sell は安い順、buy は高い順 */
 data class OrderBookResponse(
     val itemId: Int,
