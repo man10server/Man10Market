@@ -29,6 +29,7 @@ class Man10Market : JavaPlugin() {
 
         MappRenderer.setup(this)
         MarketNotice.setup(this)
+        MarketConfirm.setup(config)
         PriceMap.loadFont(this)
 
         //銘柄の一覧はサービスから届く。届いた時点で、価格マップの登録と価格変動の通知が始まる

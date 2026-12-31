@@ -12,7 +12,13 @@ import java.util.UUID
 //      要求
 ////////////////////////////////
 
-/** 成行注文。side は Buy か Sell */
+/**
+ * 成行注文。side は Buy か Sell。
+ *
+ * maxTotalPrice(買い)か minTotalPrice(売り)を付けると、数量が全て、その範囲の合計額で約定する時だけ約定する。
+ * そうでなければ、何も変更されずに OrderBookChanged が返る。Man10MarketService 0.1.7 以降。
+ * それより前のサービスでは無視され、付けていない場合と同じになる
+ */
 data class MarketOrderBody(
     val requestId: UUID,
     val uuid: UUID,
@@ -20,6 +26,8 @@ data class MarketOrderBody(
     val itemId: Int,
     val side: String,
     val amount: Int,
+    val maxTotalPrice: Long? = null,
+    val minTotalPrice: Long? = null,
 )
 
 /** 指値注文。price は 1 以上の整数 */

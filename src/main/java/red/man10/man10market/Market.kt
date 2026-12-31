@@ -13,7 +13,9 @@ import red.man10.man10market.Man10Market.Companion.instance
 import red.man10.man10market.Util.format
 import red.man10.man10market.Util.msg
 import red.man10.man10market.Util.prefix
+import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.ZoneOffset
 import java.util.UUID
 
 
@@ -73,6 +75,21 @@ object Market {
         sender.execute {
             val result = client.get("/api/Items/$itemId/orderbook", OrderBookResponse::class.java)
             callback.invoke((result as? ApiResult.Success)?.value)
+        }
+    }
+
+    /**
+     * 普段の1日の出来高(昨日までの7日間の平均)を取得する(nullは取得できない場合)。
+     *
+     * 日足の日付は DB サーバーの時計(UTC)で区切られているので、今日の日付も UTC で求める。
+     * 今日の足と、取引の無い日の足が無いことを見込んで、少し多めに取得する。
+     */
+    fun getDailyVolume(itemId: Int, callback: (Double?) -> Unit) {
+
+        sender.execute {
+            val result = client.get("/api/Items/$itemId/candles?timeframe=Day&limit=${DailyVolume.DAYS + 2}", CandleListResponse::class.java)
+            val candles = (result as? ApiResult.Success)?.value?.candles
+            callback.invoke(candles?.let { DailyVolume.average(it, LocalDate.now(ZoneOffset.UTC)) })
         }
     }
 
