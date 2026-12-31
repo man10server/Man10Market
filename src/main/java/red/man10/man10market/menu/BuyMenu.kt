@@ -7,7 +7,7 @@ import red.man10.man10itembank.ItemBankAPI
 import red.man10.man10itembank.menu.MenuFramework
 import red.man10.man10market.Man10Market
 import red.man10.man10market.Market
-import red.man10.man10market.OrderBookLevelResponse
+import red.man10.man10market.MarketQuote
 import red.man10.man10market.Util
 
 class BuyMenu(p: Player, private val item: String) : MenuFramework(p, 9, "§a§lクリックしてアイテムを買う") {
@@ -39,6 +39,9 @@ class BuyMenu(p: Player, private val item: String) : MenuFramework(p, 9, "§a§l
 
             tradeLot.forEach {
 
+                //売りの指値を安い順に買っていった場合の合計額
+                val price = MarketQuote.of(it, sells)?.totalPrice ?: 0.0
+
                 val button = Button(template.type)
                 if (template.hasItemMeta() && template.itemMeta.hasCustomModelData()) {
                     button.cmd(template.itemMeta.customModelData)
@@ -46,12 +49,12 @@ class BuyMenu(p: Player, private val item: String) : MenuFramework(p, 9, "§a§l
 
                 //売りの指値の残りより多い個数は、残りの分しか買えない。ボタンの金額も、その分だけになる
                 if (it <= available) {
-                    button.title("§e§l${it}個買う (予想必要金額${Util.format(getRequirePrice(it, sells))}円)")
+                    button.title("§e§l${it}個買う (予想必要金額${Util.format(price)}円)")
                     button.lore(mutableListOf("§cシフト左クリックで買うことができます"))
                 } else {
                     button.title("§e§l${it}個買う §c§l(残り売注文:${available}個)")
                     button.lore(mutableListOf(
-                        "§c${available}個だけ購入されます(予想必要金額${Util.format(getRequirePrice(it, sells))}円)",
+                        "§c${available}個だけ購入されます(予想必要金額${Util.format(price)}円)",
                         "§cシフト左クリックで買うことができます"
                     ))
                 }
@@ -71,27 +74,6 @@ class BuyMenu(p: Player, private val item: String) : MenuFramework(p, 9, "§a§l
                 Bukkit.getScheduler().runTask(Man10Market.instance, Runnable { menu.addItem(icon) })
             }
         }
-    }
-
-    //売りの指値を安い順に買っていった場合の合計額
-    private fun getRequirePrice(lot: Int, sells: List<OrderBookLevelResponse>): Double {
-        //残り個数
-        var remainAmount = lot.toLong()
-        var requirePrice = 0.0
-
-        for (level in sells) {
-
-            if (remainAmount <= 0)
-                return requirePrice
-
-            val trade = if (level.lot > remainAmount) remainAmount else level.lot
-
-            requirePrice += trade * level.price
-            remainAmount -= trade
-
-        }
-
-        return requirePrice
     }
 
 }
