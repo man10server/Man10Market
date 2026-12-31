@@ -13,7 +13,9 @@ import red.man10.man10market.Man10Market.Companion.instance
 import red.man10.man10market.Util.format
 import red.man10.man10market.Util.msg
 import red.man10.man10market.Util.prefix
+import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.ZoneOffset
 import java.util.UUID
 
 
@@ -28,8 +30,8 @@ import java.util.UUID
 object Market {
 
     private const val PLAYER_NAME_LIMIT = 16
-    private const val BUY = "Buy"
-    private const val SELL = "Sell"
+    const val BUY = "Buy"
+    const val SELL = "Sell"
 
     private val client get() = Man10ItemBank.client
     private val sender get() = Man10ItemBank.sender
@@ -76,6 +78,21 @@ object Market {
         }
     }
 
+    /**
+     * 普段の1日の出来高(昨日までの7日間の平均)を取得する(nullは取得できない場合)。
+     *
+     * 日足の日付は DB サーバーの時計(UTC)で区切られているので、今日の日付も UTC で求める。
+     * 今日の足と、取引の無い日の足が無いことを見込んで、少し多めに取得する。
+     */
+    fun getDailyVolume(itemId: Int, callback: (Double?) -> Unit) {
+
+        sender.execute {
+            val result = client.get("/api/Items/$itemId/candles?timeframe=Day&limit=${DailyVolume.DAYS + 2}", CandleListResponse::class.java)
+            val candles = (result as? ApiResult.Success)?.value?.candles
+            callback.invoke(candles?.let { DailyVolume.average(it, LocalDate.now(ZoneOffset.UTC)) })
+        }
+    }
+
     /** プレイヤーが出している指値注文を取得する(nullは取引所に接続できない場合) */
     fun getUserOrderList(uuid: UUID, callback: (List<OrderData>?) -> Unit) {
 
@@ -115,49 +132,110 @@ object Market {
     fun sendMarketBuy(uuid: UUID, item: String, lot: Int, sendInventory: Boolean = false) {
 
         val p = Bukkit.getPlayer(uuid) ?: return
+        val itemId = checkMarketOrder(p, item, lot) ?: return
+
+        postMarketOrder(item, marketOrder(p, itemId, BUY, lot)) { result ->
+
+            if (result !is ApiResult.Success) {
+                msg(p, errorText(result))
+                return@postMarketOrder
+            }
+
+            showMarketResult(p, result.value)
+
+            if (sendInventory) {
+                deliverToInventory(p, item, itemId, result.value.filledAmount)
+            }
+        }
+    }
+
+    /** 成行売り。売るアイテムはアイテムバンクから引かれ、代金は銀行に入る */
+    fun sendMarketSell(uuid: UUID, item: String, lot: Int) {
+
+        val p = Bukkit.getPlayer(uuid) ?: return
+        val itemId = checkMarketOrder(p, item, lot) ?: return
+
+        postMarketOrder(item, marketOrder(p, itemId, SELL, lot)) { result ->
+
+            if (result is ApiResult.Success) {
+                showMarketResult(p, result.value)
+            } else {
+                msg(p, errorText(result))
+            }
+        }
+    }
+
+    /** 成行注文を出せる内容かを確かめ、銘柄IDを返す。出せなければ、理由を伝えて null を返す */
+    fun checkMarketOrder(p: Player, item: String, lot: Int): Int? {
 
         if (lot <= 0) {
             msg(p, "§c§l最低注文個数は1個です")
-            return
+            return null
         }
 
         val itemId = itemIdOrNull(item)
 
         if (itemId == null) {
             msg(p, "§c§l存在しないアイテムです")
-            return
         }
 
-        val body = MarketOrderBody(UUID.randomUUID(), uuid, p.name.take(PLAYER_NAME_LIMIT), itemId, BUY, lot)
+        return itemId
+    }
+
+    /** 成行注文の要求。requestId はここで決まり、同じ要求を何度送っても、実行されるのは1回だけになる */
+    fun marketOrder(p: Player, itemId: Int, side: String, lot: Int): MarketOrderBody =
+        MarketOrderBody(UUID.randomUUID(), p.uniqueId, p.name.take(PLAYER_NAME_LIMIT), itemId, side, lot)
+
+    fun postMarketOrder(item: String, body: MarketOrderBody, onDone: (ApiResult<MarketOrderResponse>) -> Unit) {
+
+        val action = if (body.side == BUY) "成行買い" else "成行売り"
 
         sender.post(
-            "成行買い uuid=$uuid item=$item lot=$lot requestId=${body.requestId}",
-            "/api/Orders/market", body, MarketOrderResponse::class.java
-        ) { result ->
+            "$action uuid=${body.uuid} item=$item lot=${body.amount} requestId=${body.requestId}",
+            "/api/Orders/market", body, MarketOrderResponse::class.java, onDone
+        )
+    }
 
-            if (result !is ApiResult.Success) {
-                msg(p, errorText(result))
-                return@post
+    /** 成立した成行注文の結果を伝える */
+    fun showMarketResult(p: Player, order: MarketOrderResponse) {
+
+        if (order.side == BUY) showBought(p, order) else showSold(p, order)
+
+        showBankFailures(p, order.bankFailures)
+    }
+
+    private fun showBought(p: Player, order: MarketOrderResponse) {
+
+        msg(p, "§e銀行から${format(order.totalPrice)}円支払いました")
+        msg(p, "§e§l${order.filledAmount}個購入")
+
+        val rest = order.requestedAmount - order.filledAmount
+
+        if (rest > 0) {
+            when (order.stopReason) {
+                "InsufficientFunds" -> msg(p, "§c§l銀行の残高が足りないため、残りの${rest}個は購入できませんでした")
+                else -> msg(p, "§c§l売り注文が無くなったため、残りの${rest}個は購入できませんでした")
             }
+        }
+    }
 
-            val order = result.value
+    private fun showSold(p: Player, order: MarketOrderResponse) {
 
-            msg(p, "§e銀行から${format(order.totalPrice)}円支払いました")
-            msg(p, "§e§l${order.filledAmount}個購入")
+        msg(p, "§e§l${order.filledAmount}個売却")
 
-            val rest = order.requestedAmount - order.filledAmount
+        //入金に失敗した分は「追加された」と伝えない(showBankFailures で、失敗したことを伝える)
+        val paid = order.totalPrice - failedAmount(order.bankFailures)
 
-            if (rest > 0) {
-                when (order.stopReason) {
-                    "InsufficientFunds" -> msg(p, "§c§l銀行の残高が足りないため、残りの${rest}個は購入できませんでした")
-                    else -> msg(p, "§c§l売り注文が無くなったため、残りの${rest}個は購入できませんでした")
-                }
-            }
+        if (paid > 0) {
+            msg(p, "§e銀行に${format(paid)}円追加されました")
+        }
 
-            showBankFailures(p, order.bankFailures)
+        val rest = order.requestedAmount - order.filledAmount
 
-            if (sendInventory) {
-                deliverToInventory(p, item, itemId, order.filledAmount)
+        if (rest > 0) {
+            when (order.stopReason) {
+                "InsufficientStock" -> msg(p, "§c§lアイテムバンクの在庫が足りないため、残りの${rest}個は売却できませんでした")
+                else -> msg(p, "§c§l買い注文が無くなったため、残りの${rest}個は売却できませんでした(アイテムバンクに残っています)")
             }
         }
     }
@@ -246,59 +324,6 @@ object Market {
                             "player=${p.name} uuid=${p.uniqueId} item=$item amount=$failed"
                 )
             }
-        }
-    }
-
-    /** 成行売り。売るアイテムはアイテムバンクから引かれ、代金は銀行に入る */
-    fun sendMarketSell(uuid: UUID, item: String, lot: Int) {
-
-        val p = Bukkit.getPlayer(uuid) ?: return
-
-        if (lot <= 0) {
-            msg(p, "§c§l最低注文個数は1個です")
-            return
-        }
-
-        val itemId = itemIdOrNull(item)
-
-        if (itemId == null) {
-            msg(p, "§c§l存在しないアイテムです")
-            return
-        }
-
-        val body = MarketOrderBody(UUID.randomUUID(), uuid, p.name.take(PLAYER_NAME_LIMIT), itemId, SELL, lot)
-
-        sender.post(
-            "成行売り uuid=$uuid item=$item lot=$lot requestId=${body.requestId}",
-            "/api/Orders/market", body, MarketOrderResponse::class.java
-        ) { result ->
-
-            if (result !is ApiResult.Success) {
-                msg(p, errorText(result))
-                return@post
-            }
-
-            val order = result.value
-
-            msg(p, "§e§l${order.filledAmount}個売却")
-
-            //入金に失敗した分は「追加された」と伝えない(下の showBankFailures で、失敗したことを伝える)
-            val paid = order.totalPrice - failedAmount(order.bankFailures)
-
-            if (paid > 0) {
-                msg(p, "§e銀行に${format(paid)}円追加されました")
-            }
-
-            val rest = order.requestedAmount - order.filledAmount
-
-            if (rest > 0) {
-                when (order.stopReason) {
-                    "InsufficientStock" -> msg(p, "§c§lアイテムバンクの在庫が足りないため、残りの${rest}個は売却できませんでした")
-                    else -> msg(p, "§c§l買い注文が無くなったため、残りの${rest}個は売却できませんでした(アイテムバンクに残っています)")
-                }
-            }
-
-            showBankFailures(p, order.bankFailures)
         }
     }
 

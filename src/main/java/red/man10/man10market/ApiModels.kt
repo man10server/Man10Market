@@ -12,7 +12,13 @@ import java.util.UUID
 //      要求
 ////////////////////////////////
 
-/** 成行注文。side は Buy か Sell */
+/**
+ * 成行注文。side は Buy か Sell。
+ *
+ * maxTotalPrice(買い)か minTotalPrice(売り)を付けると、数量が全て、その範囲の合計額で約定する時だけ約定する。
+ * そうでなければ、何も変更されずに OrderBookChanged が返る。Man10MarketService 0.1.7 以降。
+ * それより前のサービスでは無視され、付けていない場合と同じになる
+ */
 data class MarketOrderBody(
     val requestId: UUID,
     val uuid: UUID,
@@ -20,6 +26,8 @@ data class MarketOrderBody(
     val itemId: Int,
     val side: String,
     val amount: Int,
+    val maxTotalPrice: Long? = null,
+    val minTotalPrice: Long? = null,
 )
 
 /** 指値注文。price は 1 以上の整数 */
@@ -162,6 +170,12 @@ data class OrderBookResponse(
 )
 
 data class OrderBookLevelResponse(val price: Double, val lot: Long, val orders: Long)
+
+/** 時間足・日足。値動きの無かった期間の足は含まれない */
+data class CandleListResponse(val candles: List<CandleResponse>?)
+
+/** 足1本。time は足の始まりの時刻(2026-11-29T00:00:00)、volume は約定した個数 */
+data class CandleResponse(val time: String, val volume: Long)
 
 /** 所有アイテムの評価額。倉庫の在庫と、売りの指値に出している分を、現在の買値で評価した合計 */
 data class EstateResponse(val uuid: String, val estate: Double)

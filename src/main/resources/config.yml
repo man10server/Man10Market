@@ -1,2 +1,19 @@
 # Man10MarketService への接続先は、Man10ItemBank の config.yml(service)で設定する。
 # このファイルには、価格マップの登録情報がプラグインによって書き込まれる。
+
+# 成行注文(/mce marketbuy、/mce marketsell)の確認。変えた時は、サーバーを再起動する
+marketOrder:
+  # 確定のボタンが有効な秒数
+  confirmSeconds: 30
+  # 確認した金額から、何%までの値上がり(売りは値下がり)なら、そのまま約定させるか。超えた時は、約定させずに確認し直す
+  tolerancePercent: 5
+  # 個数や金額を、赤で目立たせる条件
+  warning:
+    # 個数: この個数以上で、かつ、普段の1日の出来高(昨日までの7日間の平均)の dailyVolumePercent% 以上
+    amount: 65
+    dailyVolumePercent: 25
+    # 金額: 合計がこの額(円)以上
+    totalPrice: 300000
+    # 金額: 板が薄く、平均の単価が一番良い値段より priceGapPercent% 以上不利で、かつ、合計が priceGapMinTotal 円以上
+    priceGapPercent: 20
+    priceGapMinTotal: 10000

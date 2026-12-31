@@ -4,7 +4,7 @@ plugins {
 }
 
 group = 'red.man10'
-version = '2.1.6'
+version = '2.1.7'
 
 repositories {
     mavenCentral()
@@ -25,6 +25,22 @@ dependencies {
     compileOnly files('libs/Man10ItemBank.jar')
     compileOnly "org.jetbrains.kotlin:kotlin-stdlib-jdk8"
     compileOnly "org.jetbrains.kotlin:kotlin-reflect"
+
+    // ---- テスト ----
+    // 設定の読み込み(Bukkit)と Kotlin のランタイムは、サーバーが実行時に持っているものを使うため、テストでは実体を入れる
+    testImplementation 'io.papermc.paper:paper-api:1.21.8-R0.1-SNAPSHOT'
+    testImplementation "org.jetbrains.kotlin:kotlin-stdlib"
+
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.11.4'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+test {
+    useJUnitPlatform()
+    testLogging {
+        events 'passed', 'skipped', 'failed'
+        exceptionFormat 'full'
+    }
 }
 
 def targetJavaVersion = 21

@@ -10,6 +10,7 @@ import red.man10.man10itembank.ItemData
 import red.man10.man10itembank.menu.MenuFramework
 import red.man10.man10market.Man10Market.Companion.instance
 import red.man10.man10market.Market
+import red.man10.man10market.MarketQuote
 import red.man10.man10market.OrderBookResponse
 import red.man10.man10market.Util.format
 import red.man10.man10market.Util.msg
@@ -190,21 +191,9 @@ class SellMenu(p: Player) : MenuFramework(p, 54, "§c§lアイテムを売る") 
         //取得できなかった場合(取引所に接続できないなど)
         if (book == null) return Estimate(false, 0, 0.0)
 
-        var rest = amount.toLong()
-        var proceeds = 0.0
+        val quote = MarketQuote.of(amount, book.buy.orEmpty())
 
-        //買いの指値は、高い順(約定していく順)に並んでいる
-        for (level in book.buy.orEmpty()) {
-
-            if (rest <= 0) break
-
-            val trade = minOf(rest, level.lot)
-
-            proceeds += trade * level.price
-            rest -= trade
-        }
-
-        return Estimate(true, (amount - rest).toInt(), proceeds)
+        return Estimate(true, quote?.amount ?: 0, quote?.totalPrice ?: 0.0)
     }
 
     /** メインスレッドで実行する */

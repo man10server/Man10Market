@@ -247,13 +247,13 @@ object Command : CommandExecutor, TabCompleter {
                 }
             }
 
-            "marketbuy" -> {
+            "marketbuy", "marketsell" -> {
 
                 if (sender !is Player) return false
                 if (!sender.hasPermission(USER)) return false
 
                 if (args.size != 3) {
-                    msg(sender, "§c§l/mce marketbuy <銘柄名> <個数>")
+                    msg(sender, "§c§l/mce ${args[0]} <銘柄名> <個数>")
                     return true
                 }
 
@@ -265,29 +265,24 @@ object Command : CommandExecutor, TabCompleter {
                     return true
                 }
 
-                Market.sendMarketBuy(sender.uniqueId, item, lot)
+                //個数と金額を見せて、確定のボタンを押してもらってから注文する
+                if (args[0] == "marketbuy") MarketConfirm.requestBuy(sender, item, lot)
+                else MarketConfirm.requestSell(sender, item, lot)
 
+                return true
             }
 
-            "marketsell" -> {
+            //成行注文の確認のボタン。ID は確認ごとに変わり、手で打つものではないので、補完には出さない
+            "marketconfirm", "marketcancel" -> {
 
                 if (sender !is Player) return false
                 if (!sender.hasPermission(USER)) return false
 
-                if (args.size != 3) {
-                    msg(sender, "§c§l/mce marketsell <銘柄名> <個数>")
-                    return true
-                }
+                val id = args.getOrNull(1)?.let { runCatching { UUID.fromString(it) }.getOrNull() } ?: return true
 
-                val item = args[1]
-                val lot = args[2].toIntOrNull()
+                if (args[0] == "marketconfirm") MarketConfirm.confirm(sender, id) else MarketConfirm.cancel(sender, id)
 
-                if (lot == null) {
-                    msg(sender, "§c§l個数は数字で入力してください")
-                    return true
-                }
-
-                Market.sendMarketSell(sender.uniqueId, item, lot)
+                return true
             }
 
             "orderbuy" -> {

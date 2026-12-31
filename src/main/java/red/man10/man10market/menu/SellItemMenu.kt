@@ -7,7 +7,7 @@ import red.man10.man10itembank.ItemBankAPI
 import red.man10.man10itembank.menu.MenuFramework
 import red.man10.man10market.Man10Market
 import red.man10.man10market.Market
-import red.man10.man10market.OrderBookLevelResponse
+import red.man10.man10market.MarketQuote
 import red.man10.man10market.Util
 
 /**
@@ -70,6 +70,9 @@ class SellItemMenu(p: Player, private val item: String) : MenuFramework(p, 9, "�
 
                         val shortOfStock = stock != null && lot > stock
 
+                        //買いの指値に高い順に売っていった場合の合計額
+                        val price = MarketQuote.of(lot, buys)?.totalPrice ?: 0.0
+
                         when {
                             shortOfStock -> {
                                 button.title("§7§l${lot}個売る §c§l(アイテムバンク:${stock}個)")
@@ -80,13 +83,13 @@ class SellItemMenu(p: Player, private val item: String) : MenuFramework(p, 9, "�
                             lot > available -> {
                                 button.title("§e§l${lot}個売る §c§l(残り買注文:${available}個)")
                                 button.lore(mutableListOf(
-                                    "§c${available}個だけ売却されます(予想受取金額${Util.format(getExpectedPrice(lot, buys))}円)",
+                                    "§c${available}個だけ売却されます(予想受取金額${Util.format(price)}円)",
                                     "§cシフト左クリックでアイテムバンクから売却"
                                 ))
                             }
 
                             else -> {
-                                button.title("§e§l${lot}個売る (予想受取金額${Util.format(getExpectedPrice(lot, buys))}円)")
+                                button.title("§e§l${lot}個売る (予想受取金額${Util.format(price)}円)")
                                 button.lore(mutableListOf("§cシフト左クリックでアイテムバンクから売却"))
                             }
                         }
@@ -111,27 +114,6 @@ class SellItemMenu(p: Player, private val item: String) : MenuFramework(p, 9, "�
                 })
             }
         }
-    }
-
-    //買いの指値に高い順に売っていった場合の合計額
-    private fun getExpectedPrice(lot: Int, buys: List<OrderBookLevelResponse>): Double {
-        //残り個数
-        var remainAmount = lot.toLong()
-        var expectedPrice = 0.0
-
-        for (level in buys) {
-
-            if (remainAmount <= 0)
-                return expectedPrice
-
-            val trade = if (level.lot > remainAmount) remainAmount else level.lot
-
-            expectedPrice += trade * level.price
-            remainAmount -= trade
-
-        }
-
-        return expectedPrice
     }
 
 }
