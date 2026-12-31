@@ -163,6 +163,12 @@ data class OrderBookResponse(
 
 data class OrderBookLevelResponse(val price: Double, val lot: Long, val orders: Long)
 
+/** 時間足・日足。値動きの無かった期間の足は含まれない */
+data class CandleListResponse(val candles: List<CandleResponse>?)
+
+/** 足1本。time は足の始まりの時刻(2026-11-29T00:00:00)、volume は約定した個数 */
+data class CandleResponse(val time: String, val volume: Long)
+
 /** 所有アイテムの評価額。倉庫の在庫と、売りの指値に出している分を、現在の買値で評価した合計 */
 data class EstateResponse(val uuid: String, val estate: Double)
 
